@@ -1,0 +1,48 @@
+:root {
+  /* Emil Kowalski / Linear / Vercel inspired restrained neutral palette */
+  --bg-canvas: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-hover: #e4e4e7;
+
+  /* Hairline semi-transparent borders adapt cleanly with layered shadows */
+  --border-hairline: rgba(9, 9, 11, 0.08);
+  --border-strong: rgba(9, 9, 11, 0.15);
+
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  --brand: #18181b;
+  --brand-hover: #27272a;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --warning-ring: rgba(217, 119, 6, 0.28);
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --purple: #7c3aed;
+  --purple-soft: #f5f3ff;
+
+  /* Concentric border radii */
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Layered semi-transparent shadows (Emil design-eng surface craft) */
+  --shadow-card: 0 0 0 1px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-raised: 0 0 0 1px rgba(9, 9, 11, 0.07), 0 4px 12px -2px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --shadow-float: 0 0 0 1px rgba(9, 9, 11, 0.08), 0 12px 32px -4px rgba(9, 9, 11, 0.12), 0 4px 8px -2px rgba(9, 9, 11, 0.05);
+
+  /* Custom strong easing curves (never generic built-in ease-in) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace;
+}

@@ -1,0 +1,13 @@
+import type { WorkflowScheduler } from '../domains/schedulerService.js';
+import type { EngineRegistry } from '../engines/registry.js';
+import type { ArchiveVault } from '../storage/archiveVault.js';
+import type { IGuildRepository } from '../storage/repository.js';
+import type { SseHub } from './sseHub.js';
+
+export interface AppContext {
+  repo: IGuildRepository;
+  engines: EngineRegistry;
+  vault: ArchiveVault;
+  sse: SseHub;
+  scheduler: WorkflowScheduler;
+}

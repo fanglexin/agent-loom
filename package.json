@@ -1,0 +1,41 @@
+{
+  "name": "agent-guild",
+  "version": "1.0.0",
+  "description": "Visual Multi-Agent Orchestration Studio with Expert Interview Bench & 4-Tier Autonomous Learning Engine",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n runner,studio -c cyan,magenta \"npm run dev:runner\" \"npm run dev:studio\"",
+    "dev:runner": "tsx watch server/index.ts",
+    "dev:studio": "vite --port 4311",
+    "start": "tsx server/index.ts",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@vue-flow/background": "^1.3.2",
+    "@vue-flow/controls": "^1.1.3",
+    "@vue-flow/core": "^1.48.2",
+    "@vue-flow/minimap": "^1.5.4",
+    "ant-design-vue": "4.2.6",
+    "dagre": "^0.8.5",
+    "dompurify": "^3.5.1",
+    "lucide-vue-next": "^0.511.0",
+    "marked": "^18.4.0",
+    "vue": "^3.5.17"
+  },
+  "devDependencies": {
+    "@types/dagre": "^0.7.54",
+    "@types/dompurify": "^3.2.0",
+    "@types/node": "^22.15.32",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "@vitejs/plugin-vue-jsx": "^4.2.0",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^4.0.18"
+  }
+}

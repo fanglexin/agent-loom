@@ -1,0 +1,40 @@
+[
+  {
+    "id": "wf-mx8k495c",
+    "name": "自定义流程 (2 专家)",
+    "description": "按任务定制的专家协作编排图",
+    "requireHiredOnly": false,
+    "nodes": [
+      {
+        "id": "wf-mx8k495c-1",
+        "specialistId": "architect",
+        "label": "1. 方案架构（我来把关）",
+        "position": {
+          "x": 80,
+          "y": 160
+        },
+        "enabled": true,
+        "requireApproval": true
+      },
+      {
+        "id": "wf-mx8k495c-2",
+        "specialistId": "ui-craft",
+        "label": "2. UI 工艺落地",
+        "position": {
+          "x": 400,
+          "y": 160
+        },
+        "enabled": true
+      }
+    ],
+    "edges": [
+      {
+        "id": "wf-mx8k495c-e1",
+        "source": "wf-mx8k495c-1",
+        "target": "wf-mx8k495c-2",
+        "label": "已审批方案"
+      }
+    ],
+    "updatedAt": "2026-12-04T05:42:27.410Z"
+  }
+]

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "HG-001",
+    "lessonId": "L-001",
+    "specialistId": "ui-craft",
+    "name": "CSS 必须保护 [hidden] 隐藏语义",
+    "description": "检测项目中 CSS 文件若使用了 display: flex/grid，样式层中必须存在 [hidden] { display: none !important; } 防止幽灵 UI。",
+    "fileGlob": "**/*.css",
+    "kind": "require_regex",
+    "pattern": "\\[hidden\\]\\s*\\{[^}]*display\\s*:\\s*none\\s*!important",
+    "severity": "high",
+    "enabled": true,
+    "hitCount": 1,
+    "createdAt": "2026-12-04T11:20:00+08:00"
+  },
+  {
+    "id": "HG-002",
+    "lessonId": "L-002",
+    "specialistId": "ui-craft",
+    "name": "HTML 入口必须声明 icon 防止 /favicon.ico 403/404",
+    "description": "检测 index.html 必须包含 rel=\"icon\" 声明（推荐内联 SVG data-URI），保证零控制台网络报错。",
+    "fileGlob": "index.html",
+    "kind": "require_regex",
+    "pattern": "rel\\s*=\\s*[\"'][^\"']*icon[\"']",
+    "severity": "high",
+    "enabled": true,
+    "hitCount": 1,
+    "createdAt": "2026-12-04T11:20:00+08:00"
+  },
+  {
+    "id": "HG-003",
+    "lessonId": "L-003",
+    "specialistId": "domain-security",
+    "name": "禁止在前端代码中直接使用 eval / new Function 注入风险",
+    "description": "扫描 JS/TS 源码禁止出现危险动态执行 eval( 或 new Function(。",
+    "fileGlob": "src/**/*.{ts,tsx,js,mjs}",
+    "kind": "forbid_regex",
+    "pattern": "\\b(eval\\s*\\(|new\\s+Function\\s*\\()",
+    "severity": "blocking",
+    "enabled": true,
+    "hitCount": 0,
+    "createdAt": "2026-12-04T11:20:00+08:00"
+  }
+]

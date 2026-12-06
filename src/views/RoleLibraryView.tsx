@@ -1,0 +1,221 @@
+import { computed, defineComponent, ref } from 'vue';
+import type { EngineType, HireStatus, SpecialistProfile } from '../../shared/types';
+import { specialistsApi } from '../api/specialistsApi';
+import { PersonaCard } from '../components/role/PersonaCard';
+import { QuickGenerateRoleModal } from '../components/role/QuickGenerateRoleModal';
+import { RoleEditorModal } from '../components/role/RoleEditorModal';
+import { useGuildStore } from '../composables/useGuildStore';
+
+export const RoleLibraryView = defineComponent({
+  name: 'RoleLibraryView',
+  setup() {
+    const store = useGuildStore();
+    const search = ref('');
+    const engineFilter = ref<'all' | EngineType>('all');
+    const statusFilter = ref<'all' | HireStatus>('all');
+    const quickModalOpen = ref(false);
+    const editorModalOpen = ref(false);
+    const editingRole = ref<SpecialistProfile | null>(null);
+    const saving = ref(false);
+
+    const activeLessonCountBySp = computed(() => {
+      const m = new Map<string, number>();
+      for (const l of store.lessons.value) {
+        if (l.tier === 'soft' || l.tier === 'promoted_hard_gate') {
+          m.set(l.specialistId, (m.get(l.specialistId) || 0) + 1);
+        }
+      }
+      return m;
+    });
+
+    const filteredSpecialists = computed(() => {
+      const q = search.value.trim().toLowerCase();
+      return store.specialists.value.filter((sp) => {
+        if (engineFilter.value !== 'all' && sp.engine !== engineFilter.value) return false;
+        if (statusFilter.value !== 'all' && sp.hireStatus !== statusFilter.value) return false;
+        if (!q) return true;
+        return [
+          sp.personaName || '',
+          sp.name,
+          sp.roleTitle,
+          sp.tagline,
+          ...(sp.specialtyTags || []),
+          ...(sp.boundSkills || []),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      });
+    });
+
+    function openQuickCreate() {
+      quickModalOpen.value = true;
+    }
+
+    function openManualCreate() {
+      quickModalOpen.value = false;
+      editingRole.value = null;
+      editorModalOpen.value = true;
+    }
+
+    function openEdit(sp: SpecialistProfile) {
+      editingRole.value = sp;
+      editorModalOpen.value = true;
+    }
+
+    async function handleQuickCreated(created: SpecialistProfile) {
+      quickModalOpen.value = false;
+      await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+      // Immediately guide user to bind an engine on the newly created role!
+      editingRole.value = created;
+      editorModalOpen.value = true;
+      store.showToast(
+        `✅ 已创建「${created.personaName || created.name}」（待面试），现在请为其选择挂载引擎后即可面试上岗`,
+        4500,
+      );
+    }
+
+    async function handleSave(payload: Partial<SpecialistProfile>) {
+      saving.value = true;
+      try {
+        if (editingRole.value) {
+          await specialistsApi.update(editingRole.value.id, payload);
+          store.showToast(`已更新专家档案「${payload.personaName || payload.name}」`);
+        } else {
+          const created = await specialistsApi.create(payload);
+          await store.refreshSpecialists();
+          editingRole.value = created;
+          store.showToast(`已创建「${created.personaName || created.name}」，可继续选择挂载引擎并前往面试`);
+          saving.value = false;
+          return;
+        }
+        editorModalOpen.value = false;
+        await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+      } catch (err) {
+        store.showToast(`保存失败：${(err as Error).message}`);
+      } finally {
+        saving.value = false;
+      }
+    }
+
+    async function handleClone(sp: SpecialistProfile) {
+      const altEngine: EngineType = sp.engine === 'antigravity' ? 'codex' : 'antigravity';
+      const defaultPersona = `${sp.personaName || sp.name} (${altEngine === 'codex' ? 'Codex 变体' : 'AGY 变体'})`;
+      try {
+        const cloned = await specialistsApi.clone(sp.id, {
+          engine: altEngine,
+          personaName: defaultPersona,
+        });
+        await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+        store.showToast(`已克隆同岗位变体「${cloned.personaName}」（挂载 ${cloned.engine}）`);
+      } catch (err) {
+        store.showToast(`克隆失败：${(err as Error).message}`);
+      }
+    }
+
+    async function handleDelete(sp: SpecialistProfile) {
+      const ok = window.confirm(
+        `确认删除专家角色「${sp.personaName || sp.name}」吗？\n\n• 不会影响本地设备引擎配置\n• 将自动清理编排图中引用该角色的孤立节点`,
+      );
+      if (!ok) return;
+      try {
+        const res = await specialistsApi.remove(sp.id);
+        await Promise.all([store.refreshSpecialists(), store.refreshWorkflows(), store.refreshStorage()]);
+        store.showToast(
+          `已移除专家「${sp.personaName || sp.name}」${res.removedNodes ? `（同步清理 ${res.removedNodes} 个画布节点）` : ''}`,
+        );
+      } catch (err) {
+        store.showToast(`删除失败：${(err as Error).message}`);
+      }
+    }
+
+    return () => (
+      <div class="role-library-page">
+        <div class="page-header-bar">
+          <div>
+            <h2 class="page-h2">专家角色库</h2>
+            <p class="page-sub">
+              基于 AGY 一句话快速建角（先定角色与标准目标结果，建完再配引擎与面试）；支持同岗位双引擎变体并存与随时单聊提问
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn" onClick={() => (store.engineDrawerOpen.value = true)}>
+              ⚙ 设备引擎配置
+            </button>
+            <button class="btn btn-primary" onClick={openQuickCreate}>
+              ✨ AGY 一句话新建角色
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <input
+            class="input"
+            style="max-width:300px;"
+            value={search.value}
+            placeholder="搜索花名、岗位、侧重点标签或绑定 Skill…"
+            onInput={(e) => (search.value = (e.target as HTMLInputElement).value)}
+          />
+          <select
+            class="select"
+            style="width:165px;"
+            value={engineFilter.value}
+            onChange={(e) => (engineFilter.value = (e.target as HTMLSelectElement).value as any)}
+          >
+            <option value="all">全部挂载引擎</option>
+            <option value="antigravity">Antigravity (AGY)</option>
+            <option value="codex">OpenAI Codex</option>
+            <option value="ocr">Open Code Review</option>
+            <option value="deterministic">Deterministic</option>
+          </select>
+          <select
+            class="select"
+            style="width:150px;"
+            value={statusFilter.value}
+            onChange={(e) => (statusFilter.value = (e.target as HTMLSelectElement).value as any)}
+          >
+            <option value="all">全部上岗状态</option>
+            <option value="hired">已正式上岗</option>
+            <option value="probation">试用期观察</option>
+            <option value="candidate">待面试考核</option>
+          </select>
+          <span class="pill pill-soft tabular">共 {filteredSpecialists.value.length} 位专家</span>
+        </div>
+
+        <div class="persona-grid">
+          {filteredSpecialists.value.map((sp) => (
+            <PersonaCard
+              key={sp.id}
+              specialist={sp}
+              lessonCount={activeLessonCountBySp.value.get(sp.id) || 0}
+              artifactCount={store.artifactCountsBySp.value[sp.id] || 0}
+              onEdit={openEdit}
+              onClone={handleClone}
+              onConsult={(s) => store.openConsultDrawer(s.id)}
+              onInterview={(s) => store.goToInterview(s.id)}
+              onAdd-to-flow={(s) => store.addSpecialistToActiveWorkflow(s)}
+              onDelete={handleDelete}
+            />
+          ))}
+        </div>
+
+        <QuickGenerateRoleModal
+          open={quickModalOpen.value}
+          skills={store.installedSkills.value}
+          onClose={() => (quickModalOpen.value = false)}
+          onSwitch-manual={openManualCreate}
+          onCreated={handleQuickCreated}
+        />
+
+        <RoleEditorModal
+          open={editorModalOpen.value}
+          editing={editingRole.value}
+          skills={store.installedSkills.value}
+          saving={saving.value}
+          onClose={() => (editorModalOpen.value = false)}
+          onSubmit={handleSave}
+        />
+      </div>
+    );
+  },
+});

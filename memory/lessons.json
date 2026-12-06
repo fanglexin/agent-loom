@@ -1,0 +1,199 @@
+[
+  {
+    "id": "L-001",
+    "fingerprint": "ui-hidden-flex",
+    "specialistId": "ui-craft",
+    "title": "全局基础样式必须声明 [hidden] { display: none !important; }",
+    "trigger": "组件 CSS 设置 display: flex / inline-flex / grid 且使用原生 HTML hidden 属性切换显示",
+    "rootCause": "作者样式特异性高于浏览器 UA 默认 [hidden] 规则，导致隐藏元素沦为幽灵 UI",
+    "rule": "在基础样式表显式声明 [hidden] { display: none !important; }，同时隐藏 WebKit 原生 search 清除按钮防双图标重影。",
+    "evidence": "2026-12-04 沙箱 Playwright 实测发现 7 处幽灵 UI 元素，修复后 0 幽灵、体验分 85→97。",
+    "boundary": "适用于所有 Web 前端项目与静态页面。",
+    "tags": [
+      "css",
+      "hidden",
+      "visual-craft"
+    ],
+    "severity": "high",
+    "tier": "promoted_hard_gate",
+    "reinforcements": 2,
+    "preventedCount": 1,
+    "hardGateId": "HG-001",
+    "createdAt": "2026-12-04T10:40:00+08:00",
+    "updatedAt": "2026-12-04T11:20:00+08:00"
+  },
+  {
+    "id": "L-002",
+    "fingerprint": "ui-inline-favicon",
+    "specialistId": "ui-craft",
+    "title": "独立 Web 应用必须内联 SVG data-URI favicon 消除 403/404 控制台报错",
+    "trigger": "静态前端页面未声明 <link rel=\"icon\"> 且静态服务未白名单放行 /favicon.ico",
+    "rootCause": "浏览器默认请求 /favicon.ico 触发 403/404，污染 Console 与网络监控",
+    "rule": "在 index.html 头部内联轻量 SVG data-URI favicon，确保首屏 consoleErrors=0、failedRequests=0。",
+    "evidence": "2026-12-04 沙箱 Playwright 实测捕获每次加载 /favicon.ico 403，内联后清零。",
+    "boundary": "适用于所有独立 Web 应用与本地白名单静态服务。",
+    "tags": [
+      "html",
+      "favicon",
+      "zero-console-error"
+    ],
+    "severity": "high",
+    "tier": "promoted_hard_gate",
+    "reinforcements": 2,
+    "preventedCount": 1,
+    "hardGateId": "HG-002",
+    "createdAt": "2026-12-04T10:40:00+08:00",
+    "updatedAt": "2026-12-04T11:20:00+08:00"
+  },
+  {
+    "id": "L-003",
+    "fingerprint": "domain-unicode-order",
+    "specialistId": "domain-security",
+    "title": "文本校验必须先执行 Unicode NFC / toLowerCase 规范化，再校验字符集与码点长度",
+    "trigger": "先用正则和长度校验用户输入，随后调用 toLowerCase() 存库",
+    "rootCause": "部分 Unicode 字符（如 İ）小写展开后会增加码点并引入组合附加符，突破字符集与长度上限",
+    "rule": "所有标识/标签/slug 字段必须先 normalize('NFC').toLowerCase()，再按 Array.from 码点长度和白名单正则校验。",
+    "evidence": "2026-12-04 Codex 代码审查 R4 在 src/domain/validation.js:173 精准捕获该缺陷。",
+    "boundary": "适用于标签、用户名、路由 slug 与命令语法解析。",
+    "tags": [
+      "unicode",
+      "validation",
+      "security"
+    ],
+    "severity": "high",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T10:40:00+08:00",
+    "updatedAt": "2026-12-04T10:40:00+08:00"
+  },
+  {
+    "id": "L-004",
+    "fingerprint": "domain-quarantine-repaired",
+    "specialistId": "domain-security",
+    "title": "本地存储只要发生字段修复或丢弃，均须进入只读隔离态防止静默覆写原数据",
+    "trigger": "本地快照解析发生截断/修复（repairedCount > 0）或写前读取到损坏/高版本数据",
+    "rootCause": "仅检查 droppedCount > 0 漏判了部分修复场景，下次保存直接截断覆盖用户原始数据",
+    "rule": "droppedCount > 0 或 repairedCount > 0 均保留原始文本进入 quarantined；写前重读遇到异常立即中止 setItem。",
+    "evidence": "2026-12-04 Codex 代码审查 R1/R2 在 src/domain/store.js:270、:354 精准捕获。",
+    "boundary": "适用于客户端 localStorage / IndexedDB / 本地配置文件持久化。",
+    "tags": [
+      "persistence",
+      "data-safety",
+      "concurrency"
+    ],
+    "severity": "critical",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T10:40:00+08:00",
+    "updatedAt": "2026-12-04T10:40:00+08:00"
+  },
+  {
+    "id": "L-005",
+    "fingerprint": "arch-symmetric-limits",
+    "specialistId": "architect",
+    "title": "写入上限与启动恢复上限必须严格对称，且撤销 Toast 必须绑定具体 Action ID",
+    "trigger": "规格分别描述创建、导入、恢复与 Toast 撤销，未对齐全局不变量",
+    "rootCause": "局部规则打架导致合法写入后重载被判损坏，或 Toast 点击撤销误撤后续操作",
+    "rule": "统一全生命周期集合上限并在写入前拦截；定时撤销 Toast 强绑定 actionId 并明确后续操作发生时的语义。",
+    "evidence": "2026-12-04 Codex 规格红队 F1/F5 在写代码前拦截 2 个高危设计漏洞。",
+    "boundary": "适用于所有带本地存储、导入导出与撤销交互的规格设计。",
+    "tags": [
+      "spec",
+      "invariants",
+      "undo"
+    ],
+    "severity": "critical",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T10:40:00+08:00",
+    "updatedAt": "2026-12-04T10:40:00+08:00"
+  },
+  {
+    "id": "L-006",
+    "fingerprint": "research-tier1-first",
+    "specialistId": "researcher",
+    "title": "行业标杆必须优先选择大厂大用户量产品，禁用小众玩具充数",
+    "trigger": "收到模糊产品需求开展竞品与交互调研时",
+    "rootCause": "小众产品的交互未经海量用户验证，容易引入反直觉设计或边界缺失",
+    "rule": "调研优先对标 GitHub/GitLab/飞书/钉钉/Jira/Notion/Figma/AntD/Arco/Dify 等百万级用户大厂产品，明确用户规模背书与裁剪边界。",
+    "evidence": "2026-12-04 用户明确偏好设定：行业标杆优先大厂用户量大的产品。",
+    "boundary": "适用于所有行业调研与产品对标任务。",
+    "tags": [
+      "benchmark",
+      "big-tech",
+      "research"
+    ],
+    "severity": "high",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T11:22:00+08:00",
+    "updatedAt": "2026-12-04T11:22:00+08:00"
+  },
+  {
+    "id": "L-007",
+    "fingerprint": "c92bae19e8db",
+    "specialistId": "chief-interviewer",
+    "title": "面试淘汰教训（v1→v2）：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "trigger": "执行 全行业首席专家面试官 职责任务或高难面试评审时",
+    "rootCause": "v1 面试未达预期：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "rule": "输出必须正面解决「深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。」，给出大厂标杆依据、具体契约细节与可量化标准。",
+    "evidence": "面试记录 INT-mx8kp28o-3vts 评分 90/100，裁决淘汰并升级至 v2。",
+    "boundary": "适用于 全行业首席专家面试官 全部后续任务。",
+    "tags": [
+      "interview-upgrade",
+      "chief-interviewer"
+    ],
+    "severity": "high",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T06:03:17.249Z",
+    "updatedAt": "2026-12-04T06:03:17.249Z"
+  },
+  {
+    "id": "L-008",
+    "fingerprint": "8a9f248a4b1e",
+    "specialistId": "chief-interviewer",
+    "title": "面试淘汰教训（v2→v3）：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "trigger": "执行 全行业首席专家面试官 职责任务或高难面试评审时",
+    "rootCause": "v2 面试未达预期：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "rule": "输出必须正面解决「深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。」，给出大厂标杆依据、具体契约细节与可量化标准。",
+    "evidence": "面试记录 INT-mx8kp28o-3vts 评分 90/100，裁决淘汰并升级至 v3。",
+    "boundary": "适用于 全行业首席专家面试官 全部后续任务。",
+    "tags": [
+      "interview-upgrade",
+      "chief-interviewer"
+    ],
+    "severity": "high",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T06:03:33.786Z",
+    "updatedAt": "2026-12-04T06:03:33.786Z"
+  },
+  {
+    "id": "L-009",
+    "fingerprint": "c781ff192b04",
+    "specialistId": "researcher",
+    "title": "面试淘汰教训（v1→v2）：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "trigger": "执行 行业标杆调研专家 职责任务或高难面试评审时",
+    "rootCause": "v1 面试未达预期：深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。",
+    "rule": "输出必须正面解决「深度或边界严谨度未达行业专家预期，需要升级更强候选人重面。」，给出大厂标杆依据、具体契约细节与可量化标准。",
+    "evidence": "面试记录 INT-mx8k7wfn-2gml 评分 90/100，裁决淘汰并升级至 v2。",
+    "boundary": "适用于 行业标杆调研专家 全部后续任务。",
+    "tags": [
+      "interview-upgrade",
+      "researcher"
+    ],
+    "severity": "high",
+    "tier": "soft",
+    "reinforcements": 1,
+    "preventedCount": 0,
+    "createdAt": "2026-12-04T06:15:15.465Z",
+    "updatedAt": "2026-12-04T06:15:15.465Z"
+  }
+]
