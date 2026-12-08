@@ -16,6 +16,15 @@ export function registerScheduleAndFsRoutes(router: HttpRouter, ctx: AppContext)
     json(200, recent);
   });
 
+  router.post('/api/fs/recent', async ({ readJson, json }) => {
+    const body = await readJson();
+    const dirPath = String(body.path || '').trim();
+    if (dirPath) {
+      ctx.repo.touchRecentDirectory(dirPath);
+    }
+    json(200, { ok: true });
+  });
+
   router.post('/api/fs/pick-directory', async ({ readJson, json }) => {
     const body = await readJson();
     const res = await pickDirectoryNative(body.initialPath ? String(body.initialPath) : undefined);

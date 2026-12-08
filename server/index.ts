@@ -49,7 +49,12 @@ export function createGuildServer(customDataDir?: string): {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
     if (req.method === 'OPTIONS') {
-      sendJson(res, 204, {});
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      res.end();
       return;
     }
 

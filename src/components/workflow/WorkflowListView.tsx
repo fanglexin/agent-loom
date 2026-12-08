@@ -24,7 +24,11 @@ export const WorkflowListView = defineComponent({
     const modalOpen = ref(false);
     const editingWfId = ref<string | null>(null);
     const saving = ref(false);
-    const wfForm = reactive({ name: '', description: '' });
+    const wfForm = reactive({
+      name: '',
+      description: '',
+      entryMode: 'requirement_composer' as 'requirement_composer' | 'direct_role',
+    });
 
     const spMap = computed(() => new Map(store.specialists.value.map((s) => [s.id, s])));
 
@@ -143,6 +147,7 @@ export const WorkflowListView = defineComponent({
       editingWfId.value = null;
       wfForm.name = '';
       wfForm.description = '';
+      wfForm.entryMode = 'requirement_composer';
       modalOpen.value = true;
     }
 
@@ -151,6 +156,7 @@ export const WorkflowListView = defineComponent({
       editingWfId.value = wf.id;
       wfForm.name = wf.name;
       wfForm.description = wf.description || '';
+      wfForm.entryMode = wf.entryMode || 'requirement_composer';
       modalOpen.value = true;
     }
 
@@ -169,6 +175,7 @@ export const WorkflowListView = defineComponent({
               ...orig,
               name: cleanName,
               description: wfForm.description.trim(),
+              entryMode: wfForm.entryMode,
             });
             await store.refreshWorkflows();
             store.showToast(`已更新流程「${cleanName}」`);
@@ -177,12 +184,13 @@ export const WorkflowListView = defineComponent({
           const created = await workflowsApi.create({
             name: cleanName,
             description: wfForm.description.trim(),
+            entryMode: wfForm.entryMode,
             requireHiredOnly: false,
             nodes: [],
             edges: [],
           });
           await store.refreshWorkflows();
-          store.openWorkflowDetail(created.id, '__START__');
+          store.openWorkflowDetail(created.id, wfForm.entryMode === 'direct_role' ? undefined : '__START__');
           store.showToast(`已创建流程「${created.name}」，点击顶栏「+ 添加专家」开始编排`);
         }
         modalOpen.value = false;
@@ -297,6 +305,9 @@ export const WorkflowListView = defineComponent({
                       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <h3 class="wf-card-title">{wf.name}</h3>
                         <span class={`pill ${meta.badgeClass}`}>{meta.badgeLabel}</span>
+                        {wf.entryMode === 'direct_role' && (
+                          <span class="pill pill-soft">🎯 直达角色</span>
+                        )}
                       </div>
                       <p class="wf-card-desc">
                         {wf.description?.trim() || '暂无流程描述（可点击右上角编辑补充该流程适用场景）'}
@@ -403,6 +414,21 @@ export const WorkflowListView = defineComponent({
                     placeholder="说明这条流程负责什么场景、关键交付物是什么、哪些环节需要人工把关"
                     onInput={(e) => (wfForm.description = (e.target as HTMLTextAreaElement).value)}
                   />
+                </label>
+                <label class="field-mini">
+                  <span>发起入口模式</span>
+                  <select
+                    class="select"
+                    value={wfForm.entryMode}
+                    onChange={(e) =>
+                      (wfForm.entryMode = (e.target as HTMLSelectElement).value as
+                        | 'requirement_composer'
+                        | 'direct_role')
+                    }
+                  >
+                    <option value="requirement_composer">📌 需求发起台模式（每次先输入任务需求再启动）</option>
+                    <option value="direct_role">🎯 直接由首节点角色发起（免需求发起台，适合固定角色/巡检/直发任务）</option>
+                  </select>
                 </label>
               </div>
               <div class="modal-footer">

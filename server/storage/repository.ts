@@ -9,6 +9,7 @@ import type {
   HardGateRule,
   InterviewAttempt,
   LessonRecord,
+  NodeExecutionHistoryItem,
   SpecialistArtifactRecord,
   SpecialistProfile,
   StorageInfo,
@@ -41,10 +42,11 @@ export interface IGuildRepository {
   readonly paths: GuildPaths;
   close(): void;
 
-  // Device-bound engines (never deleted)
+  // Device-bound & user-configured engines (API + Local CLI)
   listDeviceEngines(): DeviceEngineConfig[];
   getDeviceEngine(engine: EngineType): DeviceEngineConfig | undefined;
   upsertDeviceEngine(config: DeviceEngineConfig): DeviceEngineConfig;
+  deleteDeviceEngine(engine: EngineType): boolean;
 
   // Specialist roles (editable, cloneable, removable)
   listSpecialists(): SpecialistProfile[];
@@ -72,6 +74,13 @@ export interface IGuildRepository {
   listRuns(limit?: number): WorkflowRunRecord[];
   getRun(runId: string): WorkflowRunRecord | undefined;
   saveRun(run: WorkflowRunRecord): WorkflowRunRecord;
+  listNodeExecutionHistory(filter: {
+    workflowId: string;
+    nodeId?: string;
+    specialistId?: string;
+    includeDryRun?: boolean;
+    limit?: number;
+  }): NodeExecutionHistoryItem[];
 
   // Lessons & FTS5 search (supports specialistId & moduleKey)
   listLessons(filter?: { specialistId?: string; moduleKey?: string; tier?: LessonRecord['tier'] }): LessonRecord[];

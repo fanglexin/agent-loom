@@ -1,4 +1,10 @@
-import type { DagWorkflow, NodeRunRecord, SpecialistArtifactRecord, WorkflowRunRecord } from '../../shared/types';
+import type {
+  DagWorkflow,
+  NodeExecutionHistoryItem,
+  NodeRunRecord,
+  SpecialistArtifactRecord,
+  WorkflowRunRecord,
+} from '../../shared/types';
 import { requestJson } from './http';
 
 export const workflowsApi = {
@@ -18,6 +24,20 @@ export const workflowsApi = {
       method: 'DELETE',
     }),
   listRuns: () => requestJson<WorkflowRunRecord[]>('/api/runs'),
+  listNodeHistory: (
+    workflowId: string,
+    nodeId: string,
+    opts?: { limit?: number; includeDryRun?: boolean; specialistId?: string },
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.limit) qs.set('limit', String(opts.limit));
+    if (opts?.includeDryRun !== undefined) qs.set('includeDryRun', opts.includeDryRun ? '1' : '0');
+    if (opts?.specialistId) qs.set('specialistId', opts.specialistId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<NodeExecutionHistoryItem[]>(
+      `/api/workflows/${encodeURIComponent(workflowId)}/nodes/${encodeURIComponent(nodeId)}/history${suffix}`,
+    );
+  },
   startRun: (payload: {
     workflowId: string;
     requirement: string;
@@ -36,6 +56,8 @@ export const workflowsApi = {
     runId: string,
     payload: {
       action: 'approve' | 'revise' | 'abort' | 'provide_resources';
+      nodeId?: string;
+      rejectTargetNodeId?: string;
       feedback?: string;
       finalContent?: string;
       finalHandoff?: string;
@@ -62,10 +84,16 @@ export const workflowsApi = {
       `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/artifact`,
       { method: 'PUT', body: JSON.stringify(payload) },
     ),
-  refineSummaryWithAi: (runId: string, nodeId: string, note: string, dryRun = false) =>
+  refineSummaryWithAi: (
+    runId: string,
+    nodeId: string,
+    note: string,
+    dryRun = false,
+    signal?: AbortSignal,
+  ) =>
     requestJson<{ finalContent: string; finalHandoff: string }>(
       `/api/runs/${encodeURIComponent(runId)}/nodes/${encodeURIComponent(nodeId)}/refine-summary`,
-      { method: 'POST', body: JSON.stringify({ note, dryRun }) },
+      { method: 'POST', body: JSON.stringify({ note, dryRun }), signal },
     ),
   getArtifact: (runId: string, nodeId: string) =>
     requestJson<{

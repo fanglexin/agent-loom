@@ -6,7 +6,7 @@ export interface PromptBuildOptions {
   injectedLessonsMarkdown?: string;
   moduleReferenceArtifacts?: SpecialistArtifactRecord[];
   allowPeerReject?: boolean;
-  upstreamNodes?: Array<{ nodeId: string; label: string }>;
+  upstreamNodes?: Array<{ nodeId: string; label: string; rejectHint?: string }>;
   includeExecutionProtocol?: boolean;
 }
 

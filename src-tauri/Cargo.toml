@@ -1,0 +1,20 @@
+[package]
+name = "agent-guild-studio"
+version = "3.2.0"
+description = "Agent Guild Studio — Visual Multi-Agent Orchestration & Autonomous Learning Desktop App"
+authors = ["Agent Guild"]
+edition = "2021"
+
+[lib]
+name = "agent_guild_studio_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

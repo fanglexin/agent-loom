@@ -3,9 +3,21 @@ import type { EngineRegistry } from '../engines/registry.js';
 import type { IGuildRepository } from '../storage/repository.js';
 import { discoverInstalledSkills } from './skillsCatalog.js';
 
-const SURNAME_POOL = ['陈', '许', '宋', '唐', '韩', '温', '谢', '秦', '方', '贺'];
-const GIVEN_POOL = ['明', '衡', '宁', '远', '泽', '岚', '川', '致', '安', '墨'];
+const SURNAME_POOL = ['裴', '崔', '卢', '李', '郑', '王', '沈', '温', '许', '谢', '秦', '房', '杜', '魏'];
+const GIVEN_POOL = ['砚', '衡', '溯', '策', '言', '川', '岚', '清', '远', '墨', '安', '致', '明', '景'];
 const COLOR_POOL = ['#0369a1', '#0f766e', '#7c3aed', '#b45309', '#be123c', '#1d4ed8', '#047857'];
+
+function resolveTangOfficialTitle(idea: string): string {
+  if (/检索|搜索|查询|调研|情报|竞品|翻查|溯源|commit|git/i.test(idea)) return '不良帅';
+  if (/架构|方案|规划|产品|拆解|蓝图|顶层/i.test(idea)) return '中书舍人';
+  if (/评审|审查|红队|挑刺|封驳|把关|code\s*review/i.test(idea)) return '门下给事中';
+  if (/测试|验收|审计|安全|门禁|巡检|漏洞|qa|e2e/i.test(idea)) return '监察御史';
+  if (/设计|交互|动效|视觉|ui|ux|figma|美学/i.test(idea)) return '将作少监';
+  if (/总结|日报|周报|复盘|汇报|文档|写作|纪要|润色/i.test(idea)) return '起居舍人';
+  if (/面试|考核|考官|招聘|选拔/i.test(idea)) return '吏部考功郎';
+  if (/数据|知识|记忆|反思|沉淀|归档/i.test(idea)) return '史馆修撰';
+  return '工部郎中';
+}
 
 function extractJsonObject(raw: string): Record<string, any> | null {
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -25,10 +37,13 @@ function buildFallbackRoleDraft(idea: string, installedSkillNames: string[]): Ge
   const shortRole = clean
     .replace(/^(?:帮我|请)?(?:新建|创建|生成|做)?(?:一个|一位)?/u, '')
     .replace(/[，。,.；;].*$/u, '')
+    .replace(/专家$/u, '')
     .trim()
-    .slice(0, 18) || '专业领域专家';
+    .slice(0, 14) || '事务实操';
   const idx = Math.abs(clean.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0));
-  const persona = `${SURNAME_POOL[idx % SURNAME_POOL.length]}${GIVEN_POOL[(idx * 3) % GIVEN_POOL.length]} · ${shortRole.slice(0, 6)}`;
+  const tangTitle = resolveTangOfficialTitle(clean);
+  const persona = `${SURNAME_POOL[idx % SURNAME_POOL.length]}${GIVEN_POOL[(idx * 3) % GIVEN_POOL.length]} · ${tangTitle}`;
+  const fullName = `${tangTitle} · ${shortRole}`;
 
   // Match relevant local skills by keyword
   const lower = clean.toLowerCase();
@@ -60,10 +75,10 @@ function buildFallbackRoleDraft(idea: string, installedSkillNames: string[]): Ge
 
   return {
     personaName: persona,
-    name: shortRole,
-    roleTitle: `${shortRole} Specialist`,
-    tagline: `围绕「${clean.slice(0, 64)}」提供大厂高标准分析、落地交付与下游交接`,
-    specialtyTags: [shortRole.slice(0, 10), '自主优先交付', '标准结构化输出'],
+    name: fullName,
+    roleTitle: `${shortRole} (${tangTitle})`,
+    tagline: `以大唐「${tangTitle}」职司标准，围绕「${clean.slice(0, 56)}」提供高标准分析、落地交付与下游交接`,
+    specialtyTags: [tangTitle, shortRole.slice(0, 10), '自主优先交付'],
     color: COLOR_POOL[idx % COLOR_POOL.length],
     boundSkills: matchedSkills,
     allowedCapabilities: [
@@ -136,19 +151,20 @@ export async function generateRoleDraftWithAgy(
     .join('\n');
 
   const prompt = [
-    '你是 Agent Guild 角色架构师。请根据用户的一句话描述，为其简化优化并生成一个「引擎无关、开箱即规范」的标准专家角色档案。',
+    '你是 Agent Guild（大唐三省六部制智能体署衙）的角色架构师。请根据用户的一句话描述，生成一个「引擎无关、开箱即规范、具备唐代官职韵味」的标准角色档案。',
     `用户一句话需求：${idea}`,
     `本机已安装的 Skills 目录（只能从以下精确名称中挑选 0-4 个真正相关的，不要编造）：\n${skillSummary || '（无）'}`,
     '核心要求：',
-    '1. 角色必须遵守「能自己做绝不烦用户」铁律，仅缺少外部硬资源（设计稿、环境 URL、账号、核心业务二选一）时才通过 <resource_request> 向用户提问；',
-    '2. 必须定义清晰的双受众 outputContract（userGoal 给用户看 + nextSpecialistGoal 给下一位专家接力 + requiredSections + qualityChecklist）；',
-    '3. 不绑定任何底层引擎（引擎留给用户建完角色后再选并面试）。',
+    '1. 【唐代官职命名铁律】：必须按唐代「三省六部」体系赋予贴合职能的官职，严禁在 personaName 和 name 中出现「专家」「大师」「顾问」等俗套字眼！参考映射：起草/架构/方案=中书舍人，评审/挑刺/封驳=门下给事中，实操/开发/运维=工部郎中/尚书主事，检索/调研/情报=不良帅/翰林待诏，UI/设计/工艺=将作少监，测试/安全/审计=监察御史，总结/日报/文档=起居舍人/史馆修撰，面试/考核=吏部考功郎；',
+    '2. 角色必须遵守「能自己做绝不烦用户」铁律，仅缺少外部硬资源（设计稿、环境 URL、账号、核心业务二选一）时才通过 <resource_request> 向用户提问；',
+    '3. 必须定义清晰的双受众 outputContract（userGoal 给用户看 + nextSpecialistGoal 给下一位同僚接力 + requiredSections + qualityChecklist）；',
+    '4. 不绑定任何底层引擎（引擎留给用户建完角色后再自由切换）。',
     '严格输出单个 JSON 对象（不要任何多余说明文字）：',
     JSON.stringify({
-      personaName: '中文拟人化花名·简称（如：许川 · 性能专家）',
-      name: '岗位中文名',
+      personaName: '唐风姓氏单字名 · 唐代官职（如：裴川 · 工部郎中 / 崔砚 · 门下给事中）',
+      name: '唐代官职 · 一句话现代职能（如：工部郎中 · 前端性能优化）',
       roleTitle: 'English Role Title',
-      tagline: '一句话定位',
+      tagline: '一句话定位（兼具干练职责说明，让人一眼看懂）',
       specialtyTags: ['专长1', '专长2', '专长3'],
       boundSkills: ['精确匹配的本地skill名'],
       allowedCapabilities: ['允许能力1', '允许能力2'],

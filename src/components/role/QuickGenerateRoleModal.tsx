@@ -2,6 +2,7 @@ import { defineComponent, ref } from 'vue';
 import type { GeneratedRoleDraft, InstalledSkillInfo } from '../../../shared/types';
 import { specialistsApi } from '../../api/specialistsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { AgentLoadingBanner, useAgentTaskTimer } from '../common/AgentLoadingBanner';
 import { SkillPicker } from './SkillPicker';
 
 export const QuickGenerateRoleModal = defineComponent({
@@ -18,6 +19,7 @@ export const QuickGenerateRoleModal = defineComponent({
     const saving = ref(false);
     const draft = ref<GeneratedRoleDraft | null>(null);
     const showPrompt = ref(false);
+    const genTimer = useAgentTaskTimer();
 
     async function runGenerate(dryRun = false) {
       if (idea.value.trim().length < 3) {
@@ -26,25 +28,31 @@ export const QuickGenerateRoleModal = defineComponent({
       }
       generating.value = true;
       try {
-        const res = await specialistsApi.generateWithAgy(idea.value.trim(), dryRun);
+        const res = await genTimer.run(
+          dryRun ? '秒速模板生成角色' : 'AGY 智能生成角色',
+          (signal) => specialistsApi.generateWithAgy(idea.value.trim(), dryRun, signal),
+        );
         draft.value = res.draft;
         store.showToast(
           res.usedFallback
             ? '已按标准契约快速生成角色草案（可微调后创建）'
-            : '✨ 本地 AGY 已生成完整标准角色草案，请审阅确认',
+            : `✨ 本地 AGY 已生成完整标准角色草案（耗时 ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s）`,
         );
       } catch (err) {
-        store.showToast(`生成失败：${(err as Error).message}`);
+        if ((err as Error).name === 'AbortError') {
+          store.showToast('已取消角色生成');
+        } else {
+          store.showToast(`生成失败：${(err as Error).message}`);
+        }
       } finally {
         generating.value = false;
       }
     }
 
-    async function confirmCreate() {
+    async function confirmCreate(directHire = false) {
       if (!draft.value) return;
       saving.value = true;
       try {
-        // Strictly engine-agnostic creation (`engineConfigured: false`) -> candidate waiting for engine bind & interview!
         const created = await specialistsApi.create({
           personaName: draft.value.personaName,
           name: draft.value.name,
@@ -52,7 +60,9 @@ export const QuickGenerateRoleModal = defineComponent({
           tagline: draft.value.tagline,
           specialtyTags: draft.value.specialtyTags,
           color: draft.value.color,
-          engineConfigured: false,
+          engine: directHire ? 'antigravity' : undefined,
+          engineConfigured: directHire,
+          hireStatus: directHire ? 'hired' : 'candidate',
           boundSkills: draft.value.boundSkills,
           allowedCapabilities: draft.value.allowedCapabilities,
           forbiddenCapabilities: draft.value.forbiddenCapabilities,
@@ -120,7 +130,9 @@ export const QuickGenerateRoleModal = defineComponent({
                     disabled={generating.value}
                     onClick={() => runGenerate(false)}
                   >
-                    {generating.value ? 'AGY 正在为你设计标准角色…' : '✨ AGY 智能生成标准角色'}
+                    {generating.value
+                      ? `AGY 设计中… ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s`
+                      : '✨ AGY 智能生成标准角色'}
                   </button>
                   <button
                     class="btn"
@@ -129,6 +141,16 @@ export const QuickGenerateRoleModal = defineComponent({
                   >
                     ⚡ 秒速模板生成
                   </button>
+                </div>
+                <div style="margin-top:10px;">
+                  <AgentLoadingBanner
+                    active={genTimer.active.value}
+                    label={genTimer.activeLabel.value}
+                    elapsedMs={genTimer.elapsedMs.value}
+                    lastRecord={genTimer.lastRecord.value}
+                    history={genTimer.history.value}
+                    onCancel={genTimer.cancel}
+                  />
                 </div>
               </div>
 
@@ -238,11 +260,18 @@ export const QuickGenerateRoleModal = defineComponent({
                 取消
               </button>
               <button
-                class="btn btn-primary"
+                class="btn"
                 disabled={!d || saving.value}
-                onClick={confirmCreate}
+                onClick={() => confirmCreate(false)}
               >
-                {saving.value ? '创建中…' : '✅ 确认创建（建完再去选引擎与面试）'}
+                {saving.value ? '创建中…' : '创建为待面试'}
+              </button>
+              <button
+                class="btn btn-success"
+                disabled={!d || saving.value}
+                onClick={() => confirmCreate(true)}
+              >
+                {saving.value ? '创建中…' : '⚡ 直接创建并录用（跳过面试）'}
               </button>
             </div>
           </div>

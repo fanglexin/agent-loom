@@ -66,13 +66,33 @@ export const RoleLibraryView = defineComponent({
     async function handleQuickCreated(created: SpecialistProfile) {
       quickModalOpen.value = false;
       await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
-      // Immediately guide user to bind an engine on the newly created role!
+      if (created.hireStatus === 'hired') {
+        store.showToast(
+          `✅ 已跳过面试，直接创建并录用「${created.personaName || created.name}」（引擎：${created.engine}）`,
+          4200,
+        );
+        return;
+      }
+      // Guide user to bind an engine on the newly created candidate role
       editingRole.value = created;
       editorModalOpen.value = true;
       store.showToast(
-        `✅ 已创建「${created.personaName || created.name}」（待面试），现在请为其选择挂载引擎后即可面试上岗`,
+        `✅ 已创建「${created.personaName || created.name}」（待面试），可选择挂载引擎后去面试，或直接录用上岗`,
         4500,
       );
+    }
+
+    async function handleDirectHire(sp: SpecialistProfile) {
+      try {
+        const res = await specialistsApi.directHire(sp.id);
+        await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+        const hired = res.specialist || sp;
+        store.showToast(
+          `✅ 已跳过面试，直接录用「${hired.personaName || hired.name}」正式上岗（引擎：${hired.engine}）`,
+        );
+      } catch (err) {
+        store.showToast(`直接录用失败：${(err as Error).message}`);
+      }
     }
 
     async function handleSave(payload: Partial<SpecialistProfile>) {
@@ -80,12 +100,24 @@ export const RoleLibraryView = defineComponent({
       try {
         if (editingRole.value) {
           await specialistsApi.update(editingRole.value.id, payload);
-          store.showToast(`已更新专家档案「${payload.personaName || payload.name}」`);
+          store.showToast(
+            payload.hireStatus === 'hired' && editingRole.value.hireStatus !== 'hired'
+              ? `✅ 已保存并跳过面试直接录用「${payload.personaName || payload.name}」`
+              : `已更新专家档案「${payload.personaName || payload.name}」`,
+          );
         } else {
           const created = await specialistsApi.create(payload);
-          await store.refreshSpecialists();
+          await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+          if (created.hireStatus === 'hired') {
+            editorModalOpen.value = false;
+            store.showToast(
+              `✅ 已跳过面试，直接创建并录用「${created.personaName || created.name}」正式上岗`,
+            );
+            saving.value = false;
+            return;
+          }
           editingRole.value = created;
-          store.showToast(`已创建「${created.personaName || created.name}」，可继续选择挂载引擎并前往面试`);
+          store.showToast(`已创建「${created.personaName || created.name}」，可继续选择挂载引擎、面试或直接录用`);
           saving.value = false;
           return;
         }
@@ -133,7 +165,7 @@ export const RoleLibraryView = defineComponent({
       <div class="role-library-page">
         <div class="page-header-bar">
           <div>
-            <h2 class="page-h2">专家角色库</h2>
+            <h2 class="page-h2">百官名册（角色署衙）</h2>
             <p class="page-sub">
               基于 AGY 一句话快速建角（先定角色与标准目标结果，建完再配引擎与面试）；支持同岗位双引擎变体并存与随时单聊提问
             </p>
@@ -158,15 +190,16 @@ export const RoleLibraryView = defineComponent({
           />
           <select
             class="select"
-            style="width:165px;"
+            style="width:180px;"
             value={engineFilter.value}
             onChange={(e) => (engineFilter.value = (e.target as HTMLSelectElement).value as any)}
           >
             <option value="all">全部挂载引擎</option>
-            <option value="antigravity">Antigravity (AGY)</option>
-            <option value="codex">OpenAI Codex</option>
-            <option value="ocr">Open Code Review</option>
-            <option value="deterministic">Deterministic</option>
+            {(store.toolchain.value?.engines || []).map((eng) => (
+              <option key={eng.engine} value={eng.engine}>
+                {eng.displayName}
+              </option>
+            ))}
           </select>
           <select
             class="select"
@@ -193,6 +226,7 @@ export const RoleLibraryView = defineComponent({
               onClone={handleClone}
               onConsult={(s) => store.openConsultDrawer(s.id)}
               onInterview={(s) => store.goToInterview(s.id)}
+              onDirect-hire={handleDirectHire}
               onAdd-to-flow={(s) => store.addSpecialistToActiveWorkflow(s)}
               onDelete={handleDelete}
             />

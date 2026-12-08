@@ -5,6 +5,7 @@ import type {
   HardGateRule,
   InstalledSkillInfo,
   LessonRecord,
+  LocalDiscoveryItem,
   NodeRunRecord,
   SpecialistProfile,
   StorageInfo,
@@ -19,8 +20,9 @@ import { schedulesApi } from '../api/scheduleApi';
 import { specialistsApi } from '../api/specialistsApi';
 import { systemApi } from '../api/systemApi';
 import { workflowsApi } from '../api/workflowsApi';
+import { resolveApiUrl } from '../utils/nativeBridge';
 
-export type GuildTab = 'workflow' | 'roles' | 'interview' | 'learning';
+export type GuildTab = 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
 
 export interface LiveInterviewStreamState {
   active: boolean;
@@ -38,6 +40,7 @@ export interface LiveInterviewStreamState {
 export interface NodeLiveStreamBuffer {
   thinking: string;
   response: string;
+  traceEvents: TraceEvent[];
 }
 
 const activeTab = ref<GuildTab>('workflow');
@@ -51,7 +54,9 @@ const installedSkills = ref<InstalledSkillInfo[]>([]);
 const artifactCountsBySp = ref<Record<string, number>>({});
 const schedules = ref<WorkflowSchedule[]>([]);
 const toolchain = ref<ToolchainStatus | null>(null);
+const localDiscovery = ref<LocalDiscoveryItem[]>([]);
 const storageInfo = ref<StorageInfo | null>(null);
+const sidebarCollapsed = ref<boolean>(false);
 
 // Homepage starts on Workflow List View (workflowDetailOpen = false); clicking a card opens its detail!
 const activeWorkflowId = ref<string>('');
@@ -85,11 +90,18 @@ const liveStream = reactive<LiveInterviewStreamState>({
 });
 
 const nodeStreamMap = reactive<Record<string, NodeLiveStreamBuffer>>({});
-const consultLiveStream = reactive<{ sessionId: string; active: boolean; thinking: string; response: string }>({
+const consultLiveStream = reactive<{
+  sessionId: string;
+  active: boolean;
+  thinking: string;
+  response: string;
+  traceEvents: TraceEvent[];
+}>({
   sessionId: '',
   active: false,
   thinking: '',
   response: '',
+  traceEvents: [],
 });
 
 const latestReminder = ref<CorrectionInboxItem | null>(null);
@@ -106,7 +118,7 @@ let eventSource: EventSource | null = null;
 
 export function connectGuildEvents(): void {
   if (eventSource) return;
-  eventSource = new EventSource('/api/events');
+  eventSource = new EventSource(resolveApiUrl('/api/events'));
 
   const upsertRun = (run: WorkflowRunRecord) => {
     const idx = runs.value.findIndex((r) => r.id === run.id);
@@ -149,9 +161,21 @@ export function connectGuildEvents(): void {
       delta: string;
     };
     const key = `${runId}:${nodeId}`;
-    if (!nodeStreamMap[key]) nodeStreamMap[key] = { thinking: '', response: '' };
+    if (!nodeStreamMap[key]) nodeStreamMap[key] = { thinking: '', response: '', traceEvents: [] };
     if (channel === 'thinking') nodeStreamMap[key].thinking += delta;
     else nodeStreamMap[key].response += delta;
+  });
+
+  eventSource.addEventListener('node:trace', (e) => {
+    const { runId, nodeId, event } = JSON.parse((e as MessageEvent).data) as {
+      runId: string;
+      nodeId: string;
+      event: TraceEvent;
+    };
+    if (!event) return;
+    const key = `${runId}:${nodeId}`;
+    if (!nodeStreamMap[key]) nodeStreamMap[key] = { thinking: '', response: '', traceEvents: [] };
+    nodeStreamMap[key].traceEvents = [...nodeStreamMap[key].traceEvents, event];
   });
 
   eventSource.addEventListener('node:peer_rejected', (e) => {
@@ -198,6 +222,12 @@ export function connectGuildEvents(): void {
     consultLiveStream.active = true;
     consultLiveStream.thinking = '';
     consultLiveStream.response = '';
+    consultLiveStream.traceEvents = [];
+  });
+
+  eventSource.addEventListener('consult:trace', (e) => {
+    const d = JSON.parse((e as MessageEvent).data);
+    if (d.event) consultLiveStream.traceEvents = [...consultLiveStream.traceEvents, d.event];
   });
 
   eventSource.addEventListener('consult:chunk', (e) => {
@@ -283,6 +313,11 @@ export async function refreshToolchain(): Promise<void> {
   toolchain.value = await systemApi.getToolchain();
 }
 
+export async function refreshLocalDiscovery(): Promise<void> {
+  const res = await systemApi.discoverLocalTools();
+  localDiscovery.value = res.items;
+}
+
 export async function refreshStorage(): Promise<void> {
   storageInfo.value = await systemApi.getStorageInfo();
 }
@@ -338,6 +373,12 @@ export function useGuildStore() {
   const draftLessonsCount = computed(
     () => lessons.value.filter((l) => l.tier === 'draft').length,
   );
+  const configurableEngines = computed(() =>
+    (toolchain.value?.engines || []).filter((e) => e.engine !== 'deterministic'),
+  );
+  const readyEngineCount = computed(
+    () => configurableEngines.value.filter((e) => e.available).length,
+  );
 
   function openWorkflowDetail(workflowId: string, focusNodeId?: string): void {
     activeWorkflowId.value = workflowId;
@@ -357,7 +398,7 @@ export function useGuildStore() {
       consultSpecialistId.value =
         specialists.value.find((s) => !s.isMetaInterviewer)?.id || specialists.value[0].id;
     }
-    if (targetRepo !== undefined) consultInitialRepo.value = targetRepo;
+    consultInitialRepo.value = targetRepo ?? '';
     consultDrawerOpen.value = true;
   }
 
@@ -421,7 +462,11 @@ export function useGuildStore() {
     artifactCountsBySp,
     schedules,
     toolchain,
+    localDiscovery,
     storageInfo,
+    sidebarCollapsed,
+    configurableEngines,
+    readyEngineCount,
     activeWorkflowId,
     activeWorkflow,
     workflowDetailOpen,
@@ -455,6 +500,7 @@ export function useGuildStore() {
     refreshRuns,
     refreshMemory,
     refreshToolchain,
+    refreshLocalDiscovery,
     refreshStorage,
     refreshSkills,
     refreshArtifactCounts,

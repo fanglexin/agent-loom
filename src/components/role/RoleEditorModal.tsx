@@ -1,5 +1,7 @@
 import { defineComponent, reactive, watch } from 'vue';
 import type { EngineType, InstalledSkillInfo, SandboxMode, SpecialistProfile } from '../../../shared/types';
+import { useGuildStore } from '../../composables/useGuildStore';
+import { DirectoryPicker } from '../common/DirectoryPicker';
 import { SkillPicker } from './SkillPicker';
 
 const COLOR_SWATCHES = ['#0369a1', '#0f766e', '#7c3aed', '#b45309', '#be123c', '#1d4ed8', '#047857', '#334155'];
@@ -14,6 +16,7 @@ export const RoleEditorModal = defineComponent({
   },
   emits: ['close', 'submit'],
   setup(props, { emit }) {
+    const store = useGuildStore();
     const form = reactive({
       personaName: '',
       name: '',
@@ -25,6 +28,7 @@ export const RoleEditorModal = defineComponent({
       model: 'default',
       effort: 'high' as 'low' | 'medium' | 'high',
       sandbox: 'read-only' as SandboxMode,
+      defaultWorkingDir: '',
       boundSkills: [] as string[],
       userGoal: '',
       nextSpecialistGoal: '',
@@ -50,6 +54,7 @@ export const RoleEditorModal = defineComponent({
           form.model = sp.model || 'default';
           form.effort = sp.effort || 'high';
           form.sandbox = sp.sandbox || 'read-only';
+          form.defaultWorkingDir = sp.defaultWorkingDir || '';
           form.boundSkills = [...(sp.boundSkills || [])];
           form.userGoal = sp.outputContract?.userGoal || '';
           form.nextSpecialistGoal = sp.outputContract?.nextSpecialistGoal || '';
@@ -69,6 +74,7 @@ export const RoleEditorModal = defineComponent({
           form.model = 'default';
           form.effort = 'high';
           form.sandbox = 'workspace-write';
+          form.defaultWorkingDir = '';
           form.boundSkills = [];
           form.userGoal = '向用户直接交付结论清晰、可落地的标准 Markdown 成果与量化验收清单';
           form.nextSpecialistGoal = '通过 <handoff> 输出已冻结结论、产物路径与下游专家必须继承的约束';
@@ -83,7 +89,7 @@ export const RoleEditorModal = defineComponent({
       { immediate: true },
     );
 
-    function handleSave() {
+    function handleSave(directHire = false) {
       const splitLines = (txt: string) =>
         txt
           .split(/\r?\n/)
@@ -102,6 +108,7 @@ export const RoleEditorModal = defineComponent({
         tagline: form.tagline.trim(),
         specialtyTags: splitTags(form.specialtyTagsText),
         color: form.color,
+        defaultWorkingDir: form.defaultWorkingDir.trim() || undefined,
         boundSkills: form.boundSkills,
         outputContract: {
           audience: 'both',
@@ -119,8 +126,7 @@ export const RoleEditorModal = defineComponent({
         systemPrompt: form.systemPrompt.trim(),
       };
 
-      // Engine is ONLY configured AFTER role creation (during edit), never on new role creation!
-      if (props.editing) {
+      if (props.editing || directHire) {
         payload.engine = form.engine;
         payload.engineConfigured = true;
         payload.model = form.model.trim() || 'default';
@@ -128,6 +134,11 @@ export const RoleEditorModal = defineComponent({
         payload.sandbox = form.engine === 'codex' || form.engine === 'ocr' ? 'read-only' : form.sandbox;
       } else {
         payload.engineConfigured = false;
+      }
+
+      if (directHire) {
+        payload.hireStatus = 'hired';
+        payload.lockedEngine = true;
       }
 
       emit('submit', payload);
@@ -206,29 +217,61 @@ export const RoleEditorModal = defineComponent({
                 />
               </label>
 
+              <div class="field-mini" style="margin-top:10px;">
+                <span>默认工作目录（选填 · 流程节点默认继承上游目录，无上游时回落此目录）</span>
+                <DirectoryPicker
+                  modelValue={form.defaultWorkingDir}
+                  placeholder="留空则跟随每次任务的运行目录（如 D:\repo\web）"
+                  compact
+                  onUpdate:modelValue={(v) => (form.defaultWorkingDir = v)}
+                />
+              </div>
+
               {/* Engine configuration ONLY shown when editing an existing role! */}
               {props.editing ? (
                 <div class="form-grid-4" style="margin-top:10px;">
                   <label class="field-mini">
-                    <span>挂载本地引擎</span>
+                    <span>挂载引擎（API / 本地 CLI）</span>
                     <select
                       class="select"
                       value={form.engine}
-                      onChange={(e) => (form.engine = (e.target as HTMLSelectElement).value as EngineType)}
+                      onChange={(e) => {
+                        const nextEng = (e.target as HTMLSelectElement).value as EngineType;
+                        form.engine = nextEng;
+                        const found = store.toolchain.value?.engines.find((x) => x.engine === nextEng);
+                        if (found?.config.defaultModel && (!form.model || form.model === 'default')) {
+                          form.model = found.config.defaultModel;
+                        }
+                      }}
                     >
-                      <option value="antigravity">Antigravity (AGY)</option>
-                      <option value="codex">OpenAI Codex (只读)</option>
-                      <option value="ocr">Open Code Review (OCR)</option>
-                      <option value="deterministic">Deterministic 硬门禁</option>
+                      {(store.toolchain.value?.engines || []).map((eng) => (
+                        <option key={eng.engine} value={eng.engine}>
+                          {eng.available ? '● ' : '○ '}
+                          {eng.displayName} ({eng.engine})
+                        </option>
+                      ))}
+                      {!(store.toolchain.value?.engines || []).some((e) => e.engine === form.engine) && (
+                        <option value={form.engine}>{form.engine}</option>
+                      )}
                     </select>
                   </label>
                   <label class="field-mini">
-                    <span>模型名</span>
+                    <span>模型名（留 default 跟随引擎默认）</span>
                     <input
                       class="input"
+                      list="role-editor-model-options"
                       value={form.model}
                       onInput={(e) => (form.model = (e.target as HTMLInputElement).value)}
                     />
+                    <datalist id="role-editor-model-options">
+                      <option value="default" />
+                      {(
+                        store.toolchain.value?.engines.find((e) => e.engine === form.engine)?.config
+                          .availableModels || []
+                      ).map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
                   </label>
                   <label class="field-mini">
                     <span>推理深度</span>
@@ -355,10 +398,19 @@ export const RoleEditorModal = defineComponent({
               <button
                 class="btn btn-primary"
                 disabled={props.saving || form.name.trim().length < 2}
-                onClick={handleSave}
+                onClick={() => handleSave(false)}
               >
-                {props.saving ? '保存中…' : props.editing ? '保存专家档案' : '确认创建（进入待面试）'}
+                {props.saving ? '保存中…' : props.editing ? '保存专家档案' : '创建为待面试'}
               </button>
+              {(!props.editing || props.editing.hireStatus !== 'hired') && (
+                <button
+                  class="btn btn-success"
+                  disabled={props.saving || form.name.trim().length < 2}
+                  onClick={() => handleSave(true)}
+                >
+                  {props.saving ? '保存中…' : props.editing ? '✅ 保存并直接录用' : '⚡ 创建并直接录用'}
+                </button>
+              )}
             </div>
           </div>
         </div>

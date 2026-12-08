@@ -1,5 +1,6 @@
 import type {
   EngineType,
+  HireStatus,
   OutputContract,
   ResourceHint,
   SandboxMode,
@@ -25,6 +26,7 @@ export interface RecruitSpecialistInput {
   model?: string;
   effort?: 'low' | 'medium' | 'high';
   sandbox?: SandboxMode;
+  defaultWorkingDir?: string;
   boundSkills?: string[];
   benchmarkPolicy?: string;
   outputContract?: OutputContract;
@@ -34,6 +36,8 @@ export interface RecruitSpecialistInput {
   systemPrompt?: string;
   interviewPrompt?: string;
   interviewCases?: SpecialistProfile['interviewCases'];
+  /** Allow skipping interview and directly hiring on creation */
+  hireStatus?: HireStatus;
 }
 
 export function recruitNewSpecialist(
@@ -51,7 +55,8 @@ export function recruitNewSpecialist(
       .replace(/^-|-$/g, '') || `expert-${Date.now().toString(36).slice(-5)}`;
   const id = repo.getSpecialist(slug) ? `${slug}-${Date.now().toString(36).slice(-4)}` : slug;
 
-  const engineConfigured = input.engineConfigured !== false && Boolean(input.engine);
+  const directHired = input.hireStatus === 'hired';
+  const engineConfigured = directHired ? true : input.engineConfigured !== false && Boolean(input.engine);
   const engine: EngineType = input.engine || 'antigravity';
   const sandbox: SandboxMode =
     engine === 'codex' || engine === 'ocr' ? 'read-only' : input.sandbox || 'workspace-write';
@@ -75,8 +80,10 @@ export function recruitNewSpecialist(
     model: input.model?.trim() || 'default',
     effort: input.effort || 'high',
     sandbox,
+    defaultWorkingDir: input.defaultWorkingDir?.trim() || undefined,
     version: 1,
-    hireStatus: 'candidate',
+    hireStatus: input.hireStatus || 'candidate',
+    lockedEngine: directHired,
     benchmarkPolicy: benchmark,
     outputContract: input.outputContract || buildDefaultOutputContract({ id, name: cleanName, roleTitle }),
     resourceHints: input.resourceHints || [],
@@ -203,6 +210,35 @@ export function updateSpecialistProfile(
   const activeLessons = retrieveTopLessons(repo, id, 50);
   vault?.exportSpecialistManual(updated, activeLessons);
   return updated;
+}
+
+export function directHireSpecialist(
+  repo: IGuildRepository,
+  specialistId: string,
+  opts: { engine?: EngineType; model?: string; note?: string } = {},
+  vault?: ArchiveVault,
+): { ok: boolean; specialist?: SpecialistProfile; error?: string } {
+  const existing = repo.getSpecialist(specialistId);
+  if (!existing) return { ok: false, error: `未找到专家角色 ${specialistId}` };
+
+  const nextEngine: EngineType = opts.engine || existing.engine || 'antigravity';
+  const nextSandbox: SandboxMode =
+    nextEngine === 'codex' || nextEngine === 'ocr' ? 'read-only' : existing.sandbox || 'workspace-write';
+  const nextModel = opts.model?.trim() || existing.model || 'default';
+
+  const updated = repo.updateSpecialist(specialistId, {
+    hireStatus: 'hired',
+    lockedEngine: true,
+    engine: nextEngine,
+    engineConfigured: true,
+    model: nextModel,
+    sandbox: nextSandbox,
+  });
+  if (!updated) return { ok: false, error: `直接录用失败：未找到专家 ${specialistId}` };
+
+  const activeLessons = retrieveTopLessons(repo, specialistId, 50);
+  vault?.exportSpecialistManual(updated, activeLessons);
+  return { ok: true, specialist: updated };
 }
 
 export function removeSpecialistRole(

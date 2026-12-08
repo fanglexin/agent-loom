@@ -9,6 +9,7 @@ import {
 import { generateRoleDraftWithAgy } from '../../domains/roleGeneratorService.js';
 import {
   cloneSpecialistVariant,
+  directHireSpecialist,
   recruitNewSpecialist,
   removeSpecialistRole,
   updateSpecialistProfile,
@@ -65,6 +66,22 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
     const body = await readJson();
     const updated = updateSpecialistProfile(ctx.repo, params.id, body, ctx.vault);
     json(200, updated);
+  });
+
+  router.post('/api/specialists/:id/direct-hire', async ({ params, readJson, json }) => {
+    const body = await readJson();
+    const res = directHireSpecialist(
+      ctx.repo,
+      params.id,
+      {
+        engine: body.engine as EngineType | undefined,
+        model: typeof body.model === 'string' ? body.model : undefined,
+        note: typeof body.note === 'string' ? body.note : undefined,
+      },
+      ctx.vault,
+    );
+    if (!res.ok) throw new AppError('VALIDATION_ERROR', res.error || '直接录用失败', 400);
+    json(200, res);
   });
 
   router.post('/api/specialists/:id/clone', async ({ params, readJson, json }) => {

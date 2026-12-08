@@ -1,4 +1,15 @@
-export type EngineType = 'antigravity' | 'codex' | 'ocr' | 'deterministic';
+export type BuiltinEngineType = 'antigravity' | 'codex' | 'ocr' | 'deterministic';
+export type EngineType = BuiltinEngineType | (string & {});
+
+export type EngineAdapterKind =
+  | 'antigravity'
+  | 'codex'
+  | 'ocr'
+  | 'deterministic'
+  | 'openai-compatible'
+  | 'claude-code'
+  | 'gemini-cli'
+  | 'custom-cli';
 
 export type HireStatus = 'candidate' | 'probation' | 'hired' | 'rejected';
 
@@ -151,6 +162,8 @@ export interface SpecialistProfile {
   model: string;
   effort: 'low' | 'medium' | 'high';
   sandbox: SandboxMode;
+  /** Optional default working directory for this specialist (inherited by consult & workflow nodes) */
+  defaultWorkingDir?: string;
   version: number;
   hireStatus: HireStatus;
   lockedEngine?: boolean;
@@ -254,6 +267,13 @@ export interface DagNodeConfig {
   optional?: boolean;
   timeoutSec?: number;
   customInstruction?: string;
+  /** 'inherit_upstream' (default) inherits upstream node -> run targetRepo -> specialist defaultWorkingDir; 'custom' uses node workingDir */
+  workingDirMode?: 'inherit_upstream' | 'custom';
+  workingDir?: string;
+  /** Fan-in strategy when node has >=2 incoming sequence edges */
+  joinStrategy?: 'wait_all' | 'allow_partial';
+  /** Auto-inject multi-candidate comparison/evaluation instructions when in-degree >= 2 (default true) */
+  joinEvaluationPrompt?: boolean;
 }
 
 export interface DagEdgeConfig {
@@ -262,13 +282,19 @@ export interface DagEdgeConfig {
   target: string;
   label?: string;
   kind?: 'sequence' | 'loop_on_fail';
+  /** Optional condition description for loop_on_fail edges (injected into reviewer's <peer_reject> instructions) */
+  condition?: string;
 }
+
+export type WorkflowEntryMode = 'requirement_composer' | 'direct_role';
 
 export interface DagWorkflow {
   id: string;
   name: string;
   description: string;
   requireHiredOnly: boolean;
+  /** 'requirement_composer' (default) shows Start Composer node; 'direct_role' starts directly from root role node(s) */
+  entryMode?: WorkflowEntryMode;
   nodes: DagNodeConfig[];
   edges: DagEdgeConfig[];
   updatedAt: string;
@@ -310,6 +336,7 @@ export interface NodeRunRecord {
   injectedLessonIds: string[];
   outputPreview: string;
   artifactPath?: string;
+  resolvedWorkingDir?: string;
   error?: string;
 }
 
@@ -329,6 +356,20 @@ export interface WorkflowRunRecord {
   artifactsDir: string;
   nodes: Record<string, NodeRunRecord>;
   lessonsLearned: number;
+}
+
+export interface NodeExecutionHistoryItem {
+  runId: string;
+  workflowId: string;
+  workflowName: string;
+  requirement: string;
+  targetRepo: string;
+  mode: WorkflowRunRecord['mode'];
+  executionMode: WorkflowRunRecord['executionMode'];
+  runStatus: WorkflowRunRecord['status'];
+  runStartedAt: string;
+  runFinishedAt?: string;
+  node: NodeRunRecord;
 }
 
 export interface SpecialistArtifactRecord {
@@ -426,11 +467,21 @@ export interface SynthesizePreview {
 export interface DeviceEngineConfig {
   engine: EngineType;
   displayName: string;
+  adapterKind?: EngineAdapterKind;
+  providerPreset?: string;
   binaryOverride?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  hasApiKey?: boolean;
+  apiKeyMasked?: string;
+  customArgs?: string;
+  availableModels?: string[];
   defaultModel: string;
   defaultTimeoutSec: number;
   maxConcurrency: number;
   supportsStreaming: boolean;
+  enabled?: boolean;
+  source?: 'builtin' | 'api' | 'discovered' | 'custom';
   notes?: string;
   updatedAt: string;
 }
@@ -438,11 +489,41 @@ export interface DeviceEngineConfig {
 export interface EngineHealthInfo {
   engine: EngineType;
   displayName: string;
+  adapterKind: EngineAdapterKind;
+  source: 'builtin' | 'api' | 'discovered' | 'custom';
   available: boolean;
   binary: string | null;
   version: string | null;
   supportsStreaming: boolean;
+  statusDetail?: string;
   config: DeviceEngineConfig;
+}
+
+export interface LocalDiscoveryItem {
+  id: string;
+  engineId: string;
+  adapterKind: EngineAdapterKind;
+  displayName: string;
+  category: 'cli' | 'local-service';
+  status: 'ready' | 'needs_auth' | 'not_installed';
+  binary: string | null;
+  version: string | null;
+  baseUrl?: string;
+  detectedModels?: string[];
+  authHint?: string;
+  setupCommand?: string;
+  installUrl?: string;
+  onboarded: boolean;
+}
+
+export interface EngineTestResult {
+  ok: boolean;
+  engine: EngineType;
+  latencyMs: number;
+  firstTokenMs?: number;
+  supportsThinking?: boolean;
+  replyPreview?: string;
+  error?: string;
 }
 
 export interface ToolchainStatus {

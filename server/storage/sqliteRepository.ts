@@ -8,10 +8,12 @@ import type {
   CorrectionInboxItem,
   DagWorkflow,
   DeviceEngineConfig,
+  EngineAdapterKind,
   EngineType,
   HardGateRule,
   InterviewAttempt,
   LessonRecord,
+  NodeExecutionHistoryItem,
   NodeRunRecord,
   OutputContract,
   ResourceHint,
@@ -32,37 +34,49 @@ const DEFAULT_DEVICE_ENGINES: Array<Omit<DeviceEngineConfig, 'updatedAt'>> = [
   {
     engine: 'antigravity',
     displayName: 'Antigravity (AGY)',
+    adapterKind: 'antigravity',
     defaultModel: 'default',
     defaultTimeoutSec: 300,
     maxConcurrency: 3,
     supportsStreaming: true,
+    enabled: true,
+    source: 'builtin',
     notes: '本地主构建与全栈推理引擎，支持流式思维链与工作区写入。',
   },
   {
     engine: 'codex',
     displayName: 'OpenAI Codex',
+    adapterKind: 'codex',
     defaultModel: 'default',
     defaultTimeoutSec: 300,
     maxConcurrency: 2,
     supportsStreaming: true,
-    notes: '独立 OpenAI 异构红队与只读架构审查引擎（WindowsApp codex.exe）。',
+    enabled: true,
+    source: 'builtin',
+    notes: '独立 OpenAI 异构红队与只读架构审查引擎（WindowsApp / CLI codex）。',
   },
   {
     engine: 'ocr',
     displayName: 'Open Code Review (OCR)',
+    adapterKind: 'ocr',
     defaultModel: 'default',
     defaultTimeoutSec: 60,
     maxConcurrency: 1,
     supportsStreaming: false,
+    enabled: true,
+    source: 'builtin',
     notes: 'DeepSeek 增量 Diff 回归审计（可选降级节点，不阻塞主链路）。',
   },
   {
     engine: 'deterministic',
     displayName: '确定性硬门禁引擎',
+    adapterKind: 'deterministic',
     defaultModel: 'builtin',
     defaultTimeoutSec: 30,
     maxConcurrency: 4,
     supportsStreaming: false,
+    enabled: true,
+    source: 'builtin',
     notes: '零幻觉确定性规则扫描与构建门禁。',
   },
 ];
@@ -160,8 +174,8 @@ export class SqliteGuildRepository implements IGuildRepository {
     const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
     this.db.exec(schemaSql);
 
-    this.ensureDefaultDeviceEngines();
     this.applyV31SchemaUpgrade();
+    this.ensureDefaultDeviceEngines();
   }
 
   close(): void {
@@ -198,6 +212,9 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('specialists', 'engine_configured', 'INTEGER NOT NULL DEFAULT 1');
     this.ensureColumn('specialists', 'output_contract_json', 'TEXT');
     this.ensureColumn('specialists', 'resource_hints_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('specialists', 'default_working_dir', 'TEXT');
+
+    this.ensureColumn('workflows', 'entry_mode', "TEXT NOT NULL DEFAULT 'requirement_composer'");
 
     this.ensureColumn('lessons', 'module_key', 'TEXT');
     this.ensureColumn('correction_inbox', 'module_key', 'TEXT');
@@ -210,6 +227,20 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('run_node_executions', 'pending_resource_request_json', 'TEXT');
     this.ensureColumn('run_node_executions', 'peer_reject_history_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('run_node_executions', 'artifact_id', 'TEXT');
+    this.ensureColumn('run_node_executions', 'resolved_working_dir', 'TEXT');
+
+    // v3.3: Dynamic Agent Hub (API+Key, Local Discovery, Custom CLI)
+    this.ensureColumn('device_engines', 'adapter_kind', "TEXT NOT NULL DEFAULT 'antigravity'");
+    this.ensureColumn('device_engines', 'provider_preset', 'TEXT');
+    this.ensureColumn('device_engines', 'base_url', 'TEXT');
+    this.ensureColumn('device_engines', 'api_key', 'TEXT');
+    this.ensureColumn('device_engines', 'custom_args', 'TEXT');
+    this.ensureColumn('device_engines', 'available_models_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('device_engines', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+    this.ensureColumn('device_engines', 'source', "TEXT NOT NULL DEFAULT 'builtin'");
+    this.db.exec("UPDATE device_engines SET adapter_kind = 'codex' WHERE engine = 'codex' AND adapter_kind = 'antigravity';");
+    this.db.exec("UPDATE device_engines SET adapter_kind = 'ocr' WHERE engine = 'ocr' AND adapter_kind = 'antigravity';");
+    this.db.exec("UPDATE device_engines SET adapter_kind = 'deterministic' WHERE engine = 'deterministic' AND adapter_kind = 'antigravity';");
 
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_module_tier ON lessons(module_key, tier);');
 
@@ -241,14 +272,15 @@ export class SqliteGuildRepository implements IGuildRepository {
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO device_engines (
-        engine, display_name, binary_override, default_model,
-        default_timeout_sec, max_concurrency, supports_streaming, notes, updated_at
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)
+        engine, display_name, adapter_kind, binary_override, default_model,
+        default_timeout_sec, max_concurrency, supports_streaming, enabled, source, notes, updated_at
+      ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 1, 'builtin', ?, ?)
     `);
     for (const d of DEFAULT_DEVICE_ENGINES) {
       stmt.run(
         d.engine,
         d.displayName,
+        d.adapterKind || d.engine,
         d.defaultModel,
         d.defaultTimeoutSec,
         d.maxConcurrency,
@@ -278,21 +310,46 @@ export class SqliteGuildRepository implements IGuildRepository {
   // ---- Device Engines ----
 
   private mapDeviceEngine(row: Record<string, unknown>): DeviceEngineConfig {
+    const engId = String(row.engine) as EngineType;
+    const rawKind = row.adapter_kind ? String(row.adapter_kind) : '';
+    const inferredKind: EngineAdapterKind =
+      rawKind && rawKind !== 'antigravity'
+        ? (rawKind as EngineAdapterKind)
+        : engId === 'codex' || engId === 'ocr' || engId === 'deterministic'
+          ? (engId as EngineAdapterKind)
+          : 'antigravity';
+    const rawKey = row.api_key ? String(row.api_key) : undefined;
     return {
-      engine: String(row.engine) as EngineType,
+      engine: engId,
       displayName: String(row.display_name),
+      adapterKind: inferredKind,
+      providerPreset: row.provider_preset ? String(row.provider_preset) : undefined,
       binaryOverride: row.binary_override ? String(row.binary_override) : undefined,
+      baseUrl: row.base_url ? String(row.base_url) : undefined,
+      apiKey: rawKey,
+      hasApiKey: Boolean(rawKey && rawKey.trim().length > 0),
+      apiKeyMasked: rawKey && rawKey.length > 8
+        ? `${rawKey.slice(0, 4)}****${rawKey.slice(-4)}`
+        : rawKey
+          ? '****'
+          : undefined,
+      customArgs: row.custom_args ? String(row.custom_args) : undefined,
+      availableModels: parseJson<string[]>(row.available_models_json, []),
       defaultModel: String(row.default_model || 'default'),
       defaultTimeoutSec: Number(row.default_timeout_sec || 300),
       maxConcurrency: Number(row.max_concurrency || 2),
       supportsStreaming: Boolean(row.supports_streaming),
+      enabled: row.enabled === undefined ? true : Boolean(row.enabled),
+      source: (row.source ? String(row.source) : 'builtin') as DeviceEngineConfig['source'],
       notes: row.notes ? String(row.notes) : undefined,
       updatedAt: String(row.updated_at),
     };
   }
 
   listDeviceEngines(): DeviceEngineConfig[] {
-    const rows = this.db.prepare('SELECT * FROM device_engines ORDER BY engine').all() as Record<string, unknown>[];
+    const rows = this.db
+      .prepare("SELECT * FROM device_engines ORDER BY CASE source WHEN 'api' THEN 0 WHEN 'discovered' THEN 1 WHEN 'custom' THEN 2 ELSE 3 END, engine")
+      .all() as Record<string, unknown>[];
     return rows.map((r) => this.mapDeviceEngine(r));
   }
 
@@ -305,35 +362,71 @@ export class SqliteGuildRepository implements IGuildRepository {
 
   upsertDeviceEngine(config: DeviceEngineConfig): DeviceEngineConfig {
     const now = new Date().toISOString();
-    const updated = { ...config, updatedAt: now };
+    const existing = this.getDeviceEngine(config.engine);
+    const effectiveApiKey = config.apiKey !== undefined ? config.apiKey : existing?.apiKey;
+    const updated: DeviceEngineConfig = {
+      ...existing,
+      ...config,
+      adapterKind: config.adapterKind || existing?.adapterKind || 'antigravity',
+      apiKey: effectiveApiKey,
+      enabled: config.enabled ?? existing?.enabled ?? true,
+      source: config.source || existing?.source || 'builtin',
+      availableModels: config.availableModels ?? existing?.availableModels ?? [],
+      updatedAt: now,
+    };
     this.db
       .prepare(`
         INSERT INTO device_engines (
-          engine, display_name, binary_override, default_model,
-          default_timeout_sec, max_concurrency, supports_streaming, notes, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          engine, display_name, adapter_kind, provider_preset, binary_override,
+          base_url, api_key, custom_args, available_models_json, default_model,
+          default_timeout_sec, max_concurrency, supports_streaming, enabled, source, notes, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(engine) DO UPDATE SET
           display_name = excluded.display_name,
+          adapter_kind = excluded.adapter_kind,
+          provider_preset = excluded.provider_preset,
           binary_override = excluded.binary_override,
+          base_url = excluded.base_url,
+          api_key = excluded.api_key,
+          custom_args = excluded.custom_args,
+          available_models_json = excluded.available_models_json,
           default_model = excluded.default_model,
           default_timeout_sec = excluded.default_timeout_sec,
           max_concurrency = excluded.max_concurrency,
           supports_streaming = excluded.supports_streaming,
+          enabled = excluded.enabled,
+          source = excluded.source,
           notes = excluded.notes,
           updated_at = excluded.updated_at
       `)
       .run(
         updated.engine,
         updated.displayName,
+        updated.adapterKind || 'antigravity',
+        updated.providerPreset || null,
         updated.binaryOverride || null,
+        updated.baseUrl || null,
+        updated.apiKey || null,
+        updated.customArgs || null,
+        JSON.stringify(updated.availableModels || []),
         updated.defaultModel || 'default',
         updated.defaultTimeoutSec,
         updated.maxConcurrency,
         updated.supportsStreaming ? 1 : 0,
+        updated.enabled === false ? 0 : 1,
+        updated.source || 'builtin',
         updated.notes || null,
         updated.updatedAt,
       );
-    return updated;
+    return this.getDeviceEngine(updated.engine)!;
+  }
+
+  deleteDeviceEngine(engine: EngineType): boolean {
+    if (engine === 'deterministic') {
+      throw new AppError('PROTECTED_RESOURCE', '内置确定性硬门禁引擎不可删除', 403);
+    }
+    const info = this.db.prepare('DELETE FROM device_engines WHERE engine = ?').run(engine);
+    return Number(info.changes) > 0;
   }
 
   // ---- Specialists & Interview Attempts ----
@@ -382,6 +475,7 @@ export class SqliteGuildRepository implements IGuildRepository {
       model: String(row.model || 'default'),
       effort: String(row.effort || 'high') as SpecialistProfile['effort'],
       sandbox: String(row.sandbox || 'read-only') as SpecialistProfile['sandbox'],
+      defaultWorkingDir: row.default_working_dir ? String(row.default_working_dir) : undefined,
       version: Number(row.version || 1),
       hireStatus: String(row.hire_status || 'candidate') as SpecialistProfile['hireStatus'],
       lockedEngine: Boolean(row.locked_engine),
@@ -457,13 +551,13 @@ export class SqliteGuildRepository implements IGuildRepository {
         .prepare(`
           INSERT INTO specialists (
             id, persona_name, name, role_title, tagline, specialty_tags_json,
-            color, engine, engine_configured, bound_skills_json, model, effort, sandbox,
+            color, engine, engine_configured, bound_skills_json, model, effort, sandbox, default_working_dir,
             version, hire_status, locked_engine, is_meta_interviewer, benchmark_policy,
             output_contract_json, resource_hints_json,
             allowed_capabilities_json, forbidden_capabilities_json,
             input_artifacts_json, output_artifacts_json, system_prompt,
             interview_cases_json, upgrade_log_json, sort_order, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           profile.id,
@@ -479,6 +573,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           profile.model || 'default',
           profile.effort || 'high',
           profile.sandbox || 'read-only',
+          profile.defaultWorkingDir?.trim() || null,
           profile.version || 1,
           profile.hireStatus || 'candidate',
           profile.lockedEngine ? 1 : 0,
@@ -533,6 +628,7 @@ export class SqliteGuildRepository implements IGuildRepository {
             model = ?,
             effort = ?,
             sandbox = ?,
+            default_working_dir = ?,
             version = ?,
             hire_status = ?,
             locked_engine = ?,
@@ -563,6 +659,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           merged.model || 'default',
           merged.effort || 'high',
           merged.sandbox || 'read-only',
+          merged.defaultWorkingDir?.trim() || null,
           merged.version || 1,
           merged.hireStatus || 'candidate',
           merged.lockedEngine ? 1 : 0,
@@ -660,6 +757,7 @@ export class SqliteGuildRepository implements IGuildRepository {
       name: String(row.name),
       description: String(row.description || ''),
       requireHiredOnly: Boolean(row.require_hired_only),
+      entryMode: (row.entry_mode === 'direct_role' ? 'direct_role' : 'requirement_composer'),
       nodes: parseJson(row.nodes_json, []),
       edges: parseJson(row.edges_json, []),
       updatedAt: String(row.updated_at),
@@ -682,15 +780,20 @@ export class SqliteGuildRepository implements IGuildRepository {
   }
 
   upsertWorkflow(workflow: DagWorkflow): DagWorkflow {
-    const updated: DagWorkflow = { ...workflow, updatedAt: new Date().toISOString() };
+    const updated: DagWorkflow = {
+      ...workflow,
+      entryMode: workflow.entryMode === 'direct_role' ? 'direct_role' : 'requirement_composer',
+      updatedAt: new Date().toISOString(),
+    };
     this.db
       .prepare(`
-        INSERT INTO workflows (id, name, description, require_hired_only, nodes_json, edges_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO workflows (id, name, description, require_hired_only, entry_mode, nodes_json, edges_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           description = excluded.description,
           require_hired_only = excluded.require_hired_only,
+          entry_mode = excluded.entry_mode,
           nodes_json = excluded.nodes_json,
           edges_json = excluded.edges_json,
           updated_at = excluded.updated_at
@@ -700,6 +803,7 @@ export class SqliteGuildRepository implements IGuildRepository {
         updated.name,
         updated.description || '',
         updated.requireHiredOnly ? 1 : 0,
+        updated.entryMode || 'requirement_composer',
         JSON.stringify(updated.nodes || []),
         JSON.stringify(updated.edges || []),
         updated.updatedAt,
@@ -739,6 +843,7 @@ export class SqliteGuildRepository implements IGuildRepository {
       injectedLessonIds: parseJson<string[]>(row.injected_lesson_ids_json, []),
       outputPreview: String(row.output_preview || ''),
       artifactPath: row.artifact_path ? String(row.artifact_path) : undefined,
+      resolvedWorkingDir: row.resolved_working_dir ? String(row.resolved_working_dir) : undefined,
       error: row.error ? String(row.error) : undefined,
     };
   }
@@ -825,8 +930,8 @@ export class SqliteGuildRepository implements IGuildRepository {
           raw_output, final_handoff, human_edited, human_edit_note,
           pending_resource_request_json, peer_reject_history_json, artifact_id,
           started_at, finished_at, duration_ms, exit_code, injected_lesson_ids_json,
-          output_preview, artifact_path, error
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          output_preview, artifact_path, resolved_working_dir, error
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(run_id, node_id) DO UPDATE SET
           module_key = excluded.module_key,
           status = excluded.status,
@@ -846,6 +951,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           injected_lesson_ids_json = excluded.injected_lesson_ids_json,
           output_preview = excluded.output_preview,
           artifact_path = excluded.artifact_path,
+          resolved_working_dir = excluded.resolved_working_dir,
           error = excluded.error
       `);
 
@@ -875,11 +981,74 @@ export class SqliteGuildRepository implements IGuildRepository {
           JSON.stringify(n.injectedLessonIds || []),
           n.outputPreview || '',
           n.artifactPath || null,
+          n.resolvedWorkingDir || null,
           n.error || null,
         );
       }
     });
     return run;
+  }
+
+  listNodeExecutionHistory(filter: {
+    workflowId: string;
+    nodeId?: string;
+    specialistId?: string;
+    includeDryRun?: boolean;
+    limit?: number;
+  }): NodeExecutionHistoryItem[] {
+    const clauses: string[] = [
+      'r.workflow_id = ?',
+      "(n.started_at IS NOT NULL OR n.status != 'pending')",
+    ];
+    const params: Array<string | number> = [filter.workflowId];
+    if (filter.nodeId) {
+      clauses.push('n.node_id = ?');
+      params.push(filter.nodeId);
+    }
+    if (filter.specialistId) {
+      clauses.push('n.specialist_id = ?');
+      params.push(filter.specialistId);
+    }
+    if (filter.includeDryRun === false) {
+      clauses.push("r.execution_mode != 'dry_run'");
+    }
+    const limit = Math.max(1, Math.min(200, Number(filter.limit || 50)));
+    params.push(limit);
+
+    const rows = this.db
+      .prepare(`
+        SELECT
+          n.*,
+          r.workflow_id AS wf_id,
+          r.workflow_name AS wf_name,
+          r.requirement AS run_requirement,
+          r.target_repo AS run_target_repo,
+          r.mode AS run_mode,
+          r.execution_mode AS run_execution_mode,
+          r.status AS run_status,
+          r.started_at AS run_started_at,
+          r.finished_at AS run_finished_at
+        FROM run_node_executions n
+        INNER JOIN workflow_runs r ON r.id = n.run_id
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY COALESCE(n.started_at, r.started_at) DESC, r.started_at DESC
+        LIMIT ?
+      `)
+      .all(...params) as Record<string, unknown>[];
+
+    return rows.map((row) => ({
+      runId: String(row.run_id),
+      workflowId: String(row.wf_id),
+      workflowName: String(row.wf_name),
+      requirement: String(row.run_requirement || ''),
+      targetRepo: String(row.run_target_repo || ''),
+      mode: String(row.run_mode) as WorkflowRunRecord['mode'],
+      executionMode: String(row.run_execution_mode) as WorkflowRunRecord['executionMode'],
+      runStatus: String(row.run_status) as WorkflowRunRecord['status'],
+      runStartedAt: String(row.run_started_at),
+      runFinishedAt: row.run_finished_at ? String(row.run_finished_at) : undefined,
+      node: this.mapNodeRun(row),
+    }));
   }
 
   // ---- Lessons & FTS5 ----

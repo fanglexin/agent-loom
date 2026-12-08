@@ -123,7 +123,7 @@ export class WorkflowScheduler {
       name: cleanName,
       workflowId: wf.id,
       requirement: reqText,
-      targetRepo: (input.targetRepo || this.repo.paths.projectRoot).trim(),
+      targetRepo: typeof input.targetRepo === 'string' ? input.targetRepo.trim() : '',
       frequency,
       timeOfDay,
       daysOfWeek,

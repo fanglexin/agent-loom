@@ -3,6 +3,7 @@ import type { ConsultSession, SandboxMode } from '../../../shared/types';
 import { consultApi } from '../../api/consultApi';
 import { memoryApi } from '../../api/memoryApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { AgentLoadingBanner, useAgentTaskTimer } from '../common/AgentLoadingBanner';
 import { DirectoryPicker } from '../common/DirectoryPicker';
 import { MarkdownView } from '../common/MarkdownView';
 import { ResourceRequestCard } from '../common/ResourceRequestCard';
@@ -15,9 +16,10 @@ export const ConsultDrawer = defineComponent({
     const sessions = ref<ConsultSession[]>([]);
     const activeSession = ref<ConsultSession | null>(null);
     const question = ref('');
-    const targetRepo = ref('d:\\edgeros\\agent-guild');
+    const targetRepo = ref('');
     const sandbox = ref<SandboxMode>('read-only');
     const sending = ref(false);
+    const consultTimer = useAgentTaskTimer();
 
     const activeSp = computed(() =>
       store.specialists.value.find((s) => s.id === store.consultSpecialistId.value) || null,
@@ -25,14 +27,17 @@ export const ConsultDrawer = defineComponent({
 
     async function loadSessionsForSpecialist(spId: string) {
       if (!spId) return;
+      const spDefaultDir = store.specialists.value.find((s) => s.id === spId)?.defaultWorkingDir || '';
       const list = await consultApi.listSessions(spId);
       sessions.value = list;
       if (list.length > 0) {
         activeSession.value = await consultApi.getSession(list[0].id);
-        targetRepo.value = activeSession.value.targetRepo || targetRepo.value;
+        targetRepo.value =
+          store.consultInitialRepo.value || activeSession.value.targetRepo || spDefaultDir;
         sandbox.value = activeSession.value.sandbox;
       } else {
         activeSession.value = null;
+        targetRepo.value = store.consultInitialRepo.value || spDefaultDir;
       }
     }
 
@@ -40,9 +45,7 @@ export const ConsultDrawer = defineComponent({
       () => [store.consultDrawerOpen.value, store.consultSpecialistId.value] as const,
       ([open, spId]) => {
         if (!open || !spId) return;
-        if (store.consultInitialRepo.value) {
-          targetRepo.value = store.consultInitialRepo.value;
-        }
+        targetRepo.value = store.consultInitialRepo.value || '';
         void loadSessionsForSpecialist(spId);
       },
       { immediate: true },
@@ -79,15 +82,18 @@ export const ConsultDrawer = defineComponent({
             sandbox: sandbox.value,
           });
           sessions.value = [sess, ...sessions.value];
-        } else if (sess.targetRepo !== (targetRepo.value.trim() || undefined) || sess.sandbox !== sandbox.value) {
+        } else if ((sess.targetRepo || '') !== targetRepo.value.trim() || sess.sandbox !== sandbox.value) {
           await consultApi.updateSession(sess.id, {
-            targetRepo: targetRepo.value.trim() || undefined,
+            targetRepo: targetRepo.value.trim(),
             sandbox: sandbox.value,
           });
         }
 
         question.value = '';
-        const res = await consultApi.sendMessage(sess.id, text, false);
+        const res = await consultTimer.run(
+          `向「${activeSp.value?.personaName || activeSp.value?.name || '专家'}」提问`,
+          () => consultApi.sendMessage(sess!.id, text, false),
+        );
         activeSession.value = res.session;
         sessions.value = await consultApi.listSessions(store.consultSpecialistId.value);
         await store.refreshArtifactCounts();
@@ -210,7 +216,7 @@ export const ConsultDrawer = defineComponent({
               <div style="flex:1;min-width:200px;">
                 <DirectoryPicker
                   modelValue={targetRepo.value}
-                  placeholder="可选：目标项目目录（留空纯咨询）"
+                  placeholder="工作区（选填，留空纯咨询）"
                   compact
                   onUpdate:modelValue={(v) => (targetRepo.value = v)}
                 />
@@ -313,7 +319,19 @@ export const ConsultDrawer = defineComponent({
                 <div class="consult-msg role-assistant">
                   <div class="consult-msg-meta">
                     <strong>🤖 {sp?.personaName || sp?.name}（实时输出中…）</strong>
+                    <span class="pill pill-checkpoint tabular">
+                      ⏱ {(consultTimer.elapsedMs.value / 1000).toFixed(1)}s
+                    </span>
                   </div>
+                  {store.consultLiveStream.traceEvents.length > 0 && (
+                    <div class="live-trace-chips" style="margin-bottom:6px;">
+                      {store.consultLiveStream.traceEvents.slice(-5).map((evt, idx) => (
+                        <span key={idx} class="live-trace-chip tabular" title={evt.detail || ''}>
+                          {(evt.elapsedMs / 1000).toFixed(1)}s · {evt.summary}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {store.consultLiveStream.thinking && (
                     <MarkdownView
                       content={store.consultLiveStream.thinking}
@@ -325,7 +343,21 @@ export const ConsultDrawer = defineComponent({
                     content={store.consultLiveStream.response}
                     streaming
                     variant="answer"
-                    emptyText="思考中…"
+                    emptyText="正在等待引擎思考与首字返回…"
+                  />
+                </div>
+              )}
+
+              {(consultTimer.active.value || consultTimer.lastRecord.value) && !isStreamingHere && (
+                <div style="margin-top:8px;">
+                  <AgentLoadingBanner
+                    active={consultTimer.active.value}
+                    label={consultTimer.activeLabel.value}
+                    elapsedMs={consultTimer.elapsedMs.value}
+                    lastRecord={consultTimer.lastRecord.value}
+                    history={consultTimer.history.value}
+                    cancellable={false}
+                    compact
                   />
                 </div>
               )}

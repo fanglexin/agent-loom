@@ -3,6 +3,11 @@ import { requestJson } from './http';
 
 export const fsApi = {
   recentDirs: () => requestJson<string[]>('/api/fs/recent'),
+  recordRecentDir: (path: string) =>
+    requestJson<{ ok: boolean }>('/api/fs/recent', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    }),
   pickDirectoryNative: (initialPath?: string) =>
     requestJson<{ cancelled: boolean; path?: string; error?: string }>('/api/fs/pick-directory', {
       method: 'POST',

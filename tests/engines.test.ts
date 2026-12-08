@@ -23,6 +23,7 @@ import {
 import { discoverInstalledSkills, loadBoundSkillsPromptBlock } from '../server/domains/skillsCatalog.js';
 import {
   cloneSpecialistVariant,
+  directHireSpecialist,
   recruitNewSpecialist,
   removeSpecialistRole,
   updateSpecialistProfile,
@@ -72,7 +73,7 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
 
     const chief = repo.getSpecialist('chief-interviewer');
     expect(chief).toBeDefined();
-    expect(chief?.personaName).toBe('严衡 · 主考官');
+    expect(chief?.personaName).toBe('严衡 · 吏部考功郎');
     expect(chief?.interviewHistory.length).toBeGreaterThanOrEqual(1);
 
     // Check permanent Markdown archive files were created
@@ -726,6 +727,307 @@ describe('Agent Guild v3.2 — Recent Directories & Recurring Workflow Scheduler
     resolveRunCheckpoint(trig.run!.id, { action: 'abort' });
     await new Promise((r) => setTimeout(r, 120));
     scheduler.stop();
+    repo.close();
+  });
+
+  it('replays full path subgraph (A -> B -> C) when C rejects ancestor A instead of skipping B', async () => {
+    const { computeRollbackSubgraphWaves } = await import('../server/domains/workflowService.js');
+    const { repo, engines, vault } = createIsolatedEnv();
+
+    const wf: DagWorkflow = {
+      id: 'wf-rollback-abc',
+      name: '跨级打回 A->B->C 测试',
+      description: '验证 C 打回 A 时重跑 A -> B -> C',
+      requireHiredOnly: false,
+      nodes: [
+        { id: 'nodeA', specialistId: 'architect', label: 'A 架构', position: { x: 0, y: 0 }, enabled: true, maxRejectLoops: 2 },
+        { id: 'nodeB', specialistId: 'ui-craft', label: 'B 实现', position: { x: 200, y: 0 }, enabled: true },
+        {
+          id: 'nodeC',
+          specialistId: 'codex-redteam',
+          label: 'C 评审',
+          position: { x: 400, y: 0 },
+          enabled: true,
+          customInstruction: '__SIMULATE_PEER_REJECT_TARGET:nodeA__',
+        },
+      ],
+      edges: [
+        { id: 'e-ab', source: 'nodeA', target: 'nodeB', kind: 'sequence' },
+        { id: 'e-bc', source: 'nodeB', target: 'nodeC', kind: 'sequence' },
+        { id: 'e-ca', source: 'nodeC', target: 'nodeA', kind: 'loop_on_fail', condition: '架构错误打回 A' },
+        { id: 'e-cb', source: 'nodeC', target: 'nodeB', kind: 'loop_on_fail', condition: '实现缺陷打回 B' },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    repo.upsertWorkflow(wf);
+
+    // Subgraph waves must include B in the middle!
+    const subWaves = computeRollbackSubgraphWaves(wf, 'nodeA', 'nodeC');
+    expect(subWaves.map((w) => w.map((n) => n.id))).toEqual([['nodeA'], ['nodeB'], ['nodeC']]);
+
+    const executionOrder: string[] = [];
+    const res = await executeDagWorkflow(
+      repo,
+      engines,
+      vault,
+      {
+        workflowId: wf.id,
+        requirement: '验证跨级打回',
+        targetRepo: repo.paths.projectRoot,
+        mode: 'full',
+        executionMode: 'dry_run',
+        bypassApprovals: true,
+      },
+      (ev, payload) => {
+        if (ev === 'node:update') {
+          const p = payload as { node: { nodeId: string; status: string } };
+          if (p.node.status === 'running') executionOrder.push(p.node.nodeId);
+        }
+      },
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.run?.status).toBe('passed');
+    expect(res.run?.nodes.nodeA.peerRejectHistory?.length).toBe(1);
+    // Exact order: initial A -> B -> C (rejects A), then replay A -> B -> C (passes)
+    expect(executionOrder).toEqual(['nodeA', 'nodeB', 'nodeC', 'nodeA', 'nodeB', 'nodeC']);
+    repo.close();
+  });
+
+  it('executes fan-out {A, B, C} -> D in parallel with strict blind edge isolation', async () => {
+    const { repo, engines, vault } = createIsolatedEnv();
+
+    const wf: DagWorkflow = {
+      id: 'wf-fanout-fanin',
+      name: '并行评审汇总 A/B/C -> D',
+      description: '验证同波次并发与盲态隔离',
+      requireHiredOnly: false,
+      nodes: [
+        { id: 'a', specialistId: 'researcher', label: '方案 A', position: { x: 0, y: 0 }, enabled: true },
+        { id: 'b', specialistId: 'architect', label: '方案 B', position: { x: 0, y: 120 }, enabled: true },
+        { id: 'c', specialistId: 'ui-craft', label: '方案 C', position: { x: 0, y: 240 }, enabled: true },
+        { id: 'd', specialistId: 'codex-redteam', label: 'D 评估总结', position: { x: 320, y: 120 }, enabled: true, joinEvaluationPrompt: true },
+      ],
+      edges: [
+        { id: 'e-ad', source: 'a', target: 'd', kind: 'sequence' },
+        { id: 'e-bd', source: 'b', target: 'd', kind: 'sequence' },
+        { id: 'e-cd', source: 'c', target: 'd', kind: 'sequence' },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    repo.upsertWorkflow(wf);
+
+    const res = await executeDagWorkflow(
+      repo,
+      engines,
+      vault,
+      {
+        workflowId: wf.id,
+        requirement: '三路独立出方案并汇总',
+        targetRepo: repo.paths.projectRoot,
+        mode: 'full',
+        executionMode: 'dry_run',
+        bypassApprovals: true,
+      },
+      () => {},
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.run?.status).toBe('passed');
+    // Blind isolation: A, B, C MUST NOT see each other's upstream outputs!
+    expect(res.run?.nodes.a.outputPreview).toContain('接收上游**：`无`');
+    expect(res.run?.nodes.b.outputPreview).toContain('接收上游**：`无`');
+    expect(res.run?.nodes.c.outputPreview).toContain('接收上游**：`无`');
+    // Fan-in D MUST receive all three upstream nodes!
+    expect(res.run?.nodes.d.outputPreview).toContain('a, b, c');
+    repo.close();
+  });
+
+  it('supports direct_role entryMode without requirement and 3-level workingDir inheritance (default inherit upstream)', async () => {
+    const { repo, engines, vault } = createIsolatedEnv();
+
+    // Give researcher a specialist-level defaultWorkingDir
+    updateSpecialistProfile(repo, 'researcher', { defaultWorkingDir: 'D:\\mock\\research-dir' }, vault);
+
+    const wf: DagWorkflow = {
+      id: 'wf-direct-wd',
+      name: '直达角色 + 工作目录继承',
+      description: '每日巡检任务',
+      entryMode: 'direct_role',
+      requireHiredOnly: false,
+      nodes: [
+        // Node 1: default inherit -> no upstream, empty run targetRepo -> falls back to specialist defaultWorkingDir
+        { id: 'n1', specialistId: 'researcher', label: 'A 巡检', position: { x: 0, y: 0 }, enabled: true, workingDirMode: 'inherit_upstream' },
+        // Node 2: default inherit -> inherits n1's resolvedWorkingDir ('D:\\mock\\research-dir')
+        { id: 'n2', specialistId: 'architect', label: 'B 继承目录', position: { x: 200, y: 0 }, enabled: true },
+        // Node 3: custom workingDir -> overrides to its own directory
+        { id: 'n3', specialistId: 'ui-craft', label: 'C 自定义目录', position: { x: 400, y: 0 }, enabled: true, workingDirMode: 'custom', workingDir: 'D:\\mock\\custom-ui-dir' },
+        // Node 4: default inherit -> inherits n3's custom directory!
+        { id: 'n4', specialistId: 'codex-redteam', label: 'D 继承 C 目录', position: { x: 600, y: 0 }, enabled: true },
+      ],
+      edges: [
+        { id: 'e12', source: 'n1', target: 'n2', kind: 'sequence' },
+        { id: 'e23', source: 'n2', target: 'n3', kind: 'sequence' },
+        { id: 'e34', source: 'n3', target: 'n4', kind: 'sequence' },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    const savedWf = repo.upsertWorkflow(wf);
+    expect(savedWf.entryMode).toBe('direct_role');
+
+    const res = await executeDagWorkflow(
+      repo,
+      engines,
+      vault,
+      {
+        workflowId: wf.id,
+        requirement: '',
+        targetRepo: '',
+        mode: 'full',
+        executionMode: 'dry_run',
+        bypassApprovals: true,
+      },
+      () => {},
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.run?.status).toBe('passed');
+    expect(res.run?.requirement).toBe('每日巡检任务');
+    expect(res.run?.nodes.n1.resolvedWorkingDir).toBe('D:\\mock\\research-dir');
+    expect(res.run?.nodes.n2.resolvedWorkingDir).toBe('D:\\mock\\research-dir');
+    expect(res.run?.nodes.n3.resolvedWorkingDir).toBe('D:\\mock\\custom-ui-dir');
+    expect(res.run?.nodes.n4.resolvedWorkingDir).toBe('D:\\mock\\custom-ui-dir');
+    repo.close();
+  });
+
+  it('supports direct-hire to skip interview and respects explicit __START__ edges in DAG waves', () => {
+    const { repo, vault } = createIsolatedEnv();
+
+    // 1. Create candidate role and directly hire it without any interview attempt
+    const created = recruitNewSpecialist(
+      repo,
+      { name: '直录架构师', engineConfigured: false },
+      vault,
+    );
+    expect(created.ok).toBe(true);
+    expect(created.specialist?.hireStatus).toBe('candidate');
+    expect(created.specialist?.engineConfigured).toBe(false);
+
+    const hired = directHireSpecialist(repo, created.specialist!.id, { engine: 'codex' }, vault);
+    expect(hired.ok).toBe(true);
+    expect(hired.specialist?.hireStatus).toBe('hired');
+    expect(hired.specialist?.engine).toBe('codex');
+    expect(hired.specialist?.sandbox).toBe('read-only');
+    expect(hired.specialist?.engineConfigured).toBe(true);
+    expect(hired.specialist?.lockedEngine).toBe(true);
+    expect(hired.specialist?.interviewHistory.length).toBe(0);
+
+    // 2. Create role directly as hired on creation
+    const instant = recruitNewSpecialist(
+      repo,
+      { name: '秒上岗专家', hireStatus: 'hired', engine: 'antigravity' },
+      vault,
+    );
+    expect(instant.ok).toBe(true);
+    expect(instant.specialist?.hireStatus).toBe('hired');
+    expect(instant.specialist?.engineConfigured).toBe(true);
+    expect(instant.specialist?.lockedEngine).toBe(true);
+
+    // 3. Explicit __START__ edges only execute reachable nodes, ignoring unlinked standalone nodes
+    const wf: DagWorkflow = {
+      id: 'wf-explicit-start',
+      name: '显式起点连线测试',
+      description: '',
+      requireHiredOnly: false,
+      nodes: [
+        { id: 'a', specialistId: hired.specialist!.id, label: 'A', position: { x: 0, y: 0 }, enabled: true },
+        { id: 'b', specialistId: instant.specialist!.id, label: 'B', position: { x: 200, y: 0 }, enabled: true },
+        { id: 'unlinked', specialistId: 'architect', label: '未连线角色', position: { x: 400, y: 200 }, enabled: true },
+      ],
+      edges: [
+        { id: 'e-start-a', source: '__START__', target: 'a', kind: 'sequence' },
+        { id: 'e-ab', source: 'a', target: 'b', kind: 'sequence' },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    const waves = computeTopologicalWaves(wf, 'full');
+    expect(waves.map((w) => w.map((n) => n.id))).toEqual([['a'], ['b']]);
+    repo.close();
+  });
+});
+
+describe('Agent Guild v3.3 — Dynamic API+Key Engines, Local Discovery & StreamingThinkSplitter', () => {
+  it('splits <think> and <thinking> across fragmented chunks without leaking tags into response', async () => {
+    const { StreamingThinkSplitter } = await import('../server/engines/streamTagSplitter.js');
+    const splitter = new StreamingThinkSplitter();
+    let thinking = '';
+    let response = '';
+
+    const chunks = ['前导', '<thi', 'nk>内部推理1', '；推理2</th', 'ink>最终', '<thinking>补充</thinking>结论'];
+    for (const c of chunks) {
+      splitter.push(
+        c,
+        (t) => {
+          thinking += t;
+        },
+        (r) => {
+          response += r;
+        },
+      );
+    }
+    splitter.flush(
+      (t) => {
+        thinking += t;
+      },
+      (r) => {
+        response += r;
+      },
+    );
+
+    expect(thinking).toBe('内部推理1；推理2补充');
+    expect(response).toBe('前导最终结论');
+  });
+
+  it('persists custom API+Key engine, masks apiKey in client output, allows role switching, and deletes cleanly', async () => {
+    const { sanitizeDeviceConfigForClient } = await import('../server/engines/registry.js');
+    const { repo, vault } = createIsolatedEnv();
+
+    const saved = repo.upsertDeviceEngine({
+      engine: 'deepseek-prod',
+      displayName: 'DeepSeek 生产',
+      adapterKind: 'openai-compatible',
+      providerPreset: 'deepseek',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-1234567890abcdef',
+      defaultModel: 'deepseek-reasoner',
+      defaultTimeoutSec: 180,
+      maxConcurrency: 3,
+      supportsStreaming: true,
+      enabled: true,
+      source: 'api',
+      updatedAt: new Date().toISOString(),
+    });
+
+    expect(saved.hasApiKey).toBe(true);
+    expect(saved.apiKeyMasked).toBe('sk-1****cdef');
+
+    const safe = sanitizeDeviceConfigForClient(saved);
+    expect(safe.apiKey).toBeUndefined();
+    expect(safe.apiKeyMasked).toBe('sk-1****cdef');
+
+    // Role can switch freely to this custom API engine
+    const switched = updateSpecialistProfile(
+      repo,
+      'architect',
+      { engine: 'deepseek-prod', model: 'deepseek-reasoner' },
+      vault,
+    );
+    expect(switched.engine).toBe('deepseek-prod');
+    expect(switched.model).toBe('deepseek-reasoner');
+
+    // Deleting custom engine succeeds while deterministic remains protected
+    expect(repo.deleteDeviceEngine('deepseek-prod')).toBe(true);
+    expect(() => repo.deleteDeviceEngine('deterministic')).toThrow();
     repo.close();
   });
 });

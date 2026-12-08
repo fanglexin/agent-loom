@@ -1,4 +1,50 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+let cachedEnhancedPath: string | null = null;
+
+/**
+ * Ensures GUI-launched packaged apps (especially macOS .app from Finder/Dock)
+ * can discover CLIs installed via Homebrew, nvm, volta, npm global, ~/.local/bin, etc.
+ */
+export function getEnhancedEnv(): NodeJS.ProcessEnv {
+  if (!cachedEnhancedPath) {
+    const sep = process.platform === 'win32' ? ';' : ':';
+    const current = (process.env.PATH || process.env.Path || '').split(sep).filter(Boolean);
+    const home = os.homedir();
+    const extras =
+      process.platform === 'win32'
+        ? [
+            path.join(home, 'AppData', 'Roaming', 'npm'),
+            path.join(home, 'AppData', 'Local', 'Programs'),
+            path.join(home, '.local', 'bin'),
+            path.join(home, '.cargo', 'bin'),
+          ]
+        : [
+            '/opt/homebrew/bin',
+            '/opt/homebrew/sbin',
+            '/usr/local/bin',
+            path.join(home, '.local', 'bin'),
+            path.join(home, '.npm-global', 'bin'),
+            path.join(home, '.volta', 'bin'),
+            path.join(home, '.cargo', 'bin'),
+          ];
+    const merged = [...current];
+    for (const dir of extras) {
+      if (dir && !merged.includes(dir) && fs.existsSync(dir)) {
+        merged.push(dir);
+      }
+    }
+    cachedEnhancedPath = merged.join(sep);
+  }
+  return {
+    ...process.env,
+    PATH: cachedEnhancedPath,
+    ...(process.platform === 'win32' ? { Path: cachedEnhancedPath } : {}),
+  };
+}
 
 export interface ProcessRunOptions {
   cwd?: string;
@@ -79,6 +125,7 @@ export function spawnManagedProcess(
 
     const child = spawn(realCmd, realArgs, {
       cwd: opts.cwd || process.cwd(),
+      env: getEnhancedEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });

@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types.js';
 import { parseSpecialistOutput } from '../engines/protocolParser.js';
 import type { EngineRegistry } from '../engines/registry.js';
+import { StreamingThinkSplitter } from '../engines/streamTagSplitter.js';
 import type { ArchiveVault } from '../storage/archiveVault.js';
 import { AppError, type IGuildRepository } from '../storage/repository.js';
 import { formatLessonsForPrompt, retrieveContextualLessons } from './learningService.js';
@@ -34,7 +35,7 @@ export function createConsultSession(
     id: `CS-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
     specialistId: sp.id,
     title: input.title?.trim() || `与 ${sp.personaName || sp.name} 的直连咨询`,
-    targetRepo: input.targetRepo?.trim() || undefined,
+    targetRepo: input.targetRepo?.trim() || sp.defaultWorkingDir?.trim() || undefined,
     sandbox,
     moduleKey: input.moduleKey?.trim() || undefined,
     createdAt: now,
@@ -140,11 +141,13 @@ export async function askConsultSpecialist(
     durationMs = Date.now() - t0;
     emit('consult:chunk', { sessionId: session.id, channel: 'response', delta: rawOutput });
   } else {
+    const effectiveRepo = session.targetRepo?.trim() || sp.defaultWorkingDir?.trim() || '';
     const cwd =
-      session.targetRepo && fs.existsSync(session.targetRepo)
-        ? session.targetRepo
+      effectiveRepo && fs.existsSync(effectiveRepo)
+        ? effectiveRepo
         : repo.paths.projectRoot;
     const deviceConfig = repo.getDeviceEngine(sp.engine);
+    const thinkSplitter = new StreamingThinkSplitter();
     const res = await engines.execute(
       {
         engine: sp.engine,
@@ -156,12 +159,21 @@ export async function askConsultSpecialist(
         timeoutMs: (deviceConfig?.defaultTimeoutSec || 300) * 1000,
       },
       {
+        onTrace: (event) => emit('consult:trace', { sessionId: session.id, event }),
         onThinkingDelta: (delta) =>
           emit('consult:chunk', { sessionId: session.id, channel: 'thinking', delta }),
         onResponseDelta: (delta) =>
-          emit('consult:chunk', { sessionId: session.id, channel: 'response', delta }),
+          thinkSplitter.push(
+            delta,
+            (t) => emit('consult:chunk', { sessionId: session.id, channel: 'thinking', delta: t }),
+            (r) => emit('consult:chunk', { sessionId: session.id, channel: 'response', delta: r }),
+          ),
       },
       deviceConfig,
+    );
+    thinkSplitter.flush(
+      (t) => emit('consult:chunk', { sessionId: session.id, channel: 'thinking', delta: t }),
+      (r) => emit('consult:chunk', { sessionId: session.id, channel: 'response', delta: r }),
     );
     rawOutput = res.stdout || res.stderr || '(无输出)';
     nativeThinking = res.thinking || '';

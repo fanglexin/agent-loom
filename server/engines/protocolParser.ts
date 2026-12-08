@@ -139,7 +139,7 @@ export function parseSpecialistOutput(rawText: string, nativeThinking: string = 
  */
 export function buildExecutionProtocolInstructions(opts: {
   allowPeerReject?: boolean;
-  upstreamNodes?: Array<{ nodeId: string; label: string }>;
+  upstreamNodes?: Array<{ nodeId: string; label: string; rejectHint?: string }>;
 }): string {
   const lines = [
     '## 统一执行与交付协议（强制遵守）',
@@ -156,10 +156,12 @@ export function buildExecutionProtocolInstructions(opts: {
   if (opts.allowPeerReject) {
     const upstreamHint =
       opts.upstreamNodes && opts.upstreamNodes.length > 0
-        ? `可选打回目标节点：${opts.upstreamNodes.map((u) => `${u.nodeId}(${u.label})`).join('、')}。`
+        ? `可选打回目标节点（按根因精准选择 targetNodeId，打回上游后将自动按链路重跑后续节点）：\n${opts.upstreamNodes
+            .map((u) => `  - \`${u.nodeId}\`（${u.label}）${u.rejectHint ? `：${u.rejectHint}` : ''}`)
+            .join('\n')}`
         : '';
     lines.push(
-      `4. **专家互审打回协议**：若发现上游专家产物存在**阻断级缺陷**且不能直接通过时，输出以下 JSON 块打回上游返工（必须写明具体原因、必填修改清单与验收标准；无阻断问题请勿输出）：${upstreamHint}`,
+      `4. **专家互审打回协议**：若发现上游专家产物存在**阻断级缺陷**且不能直接通过时，输出以下 JSON 块打回对应责任上游返工（必须写明具体原因、必填修改清单与验收标准；无阻断问题请勿输出）：\n${upstreamHint}`,
       '```xml',
       '<peer_reject>',
       '{"targetNodeId":"上游节点ID","severity":"blocking","reason":"阻断级打回原因","requiredFixes":["具体修改项1","具体修改项2"],"acceptanceCriteria":["复审通过标准"]}',

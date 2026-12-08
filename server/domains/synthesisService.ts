@@ -82,7 +82,7 @@ export async function previewInterviewSynthesis(
       (a) => `吸收 ${a.specialistId}（${a.engine}）在「${a.caseTitle}」中的结构化论证与实战细节`,
     ),
     fixedWeaknesses: [`针对用户重点改进要求「${instruction}」建立显式约束与验收红线`],
-    recommendedPersonaName: `${(primarySp.personaName || primarySp.name).replace(/（.*?）/g, '')} · 进化版`,
+    recommendedPersonaName: `${(primarySp.personaName || primarySp.name).replace(/（.*?）/g, '')} · 晋升版`,
     recommendedName: primarySp.name,
     recommendedEngine: primaryAttempt.engine,
     recommendedSpecialtyTags: [
@@ -114,7 +114,7 @@ export async function previewInterviewSynthesis(
     .join('\n\n---\n\n');
 
   const prompt = [
-    '你是顶级大厂专家治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并孵化出下一代更强的专家配置。',
+    '你是 Agent Guild（大唐三省六部制智能体署衙）的治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并晋升/孵化出下一代更强的角色配置。命名请延续唐代官职风格（如「姓氏单字名 · 官职」），避免使用「专家」二字。',
     `基础专家：${primarySp.personaName || primarySp.name}（${primarySp.roleTitle}）`,
     `原有 System Prompt：\n${primarySp.systemPrompt}`,
     `用户的融合/改进要求：${instruction}`,

@@ -15,15 +15,19 @@ import { requestJson } from './http';
 
 export const specialistsApi = {
   list: () => requestJson<SpecialistProfile[]>('/api/specialists'),
-  generateWithAgy: (idea: string, dryRun = false) =>
+  generateWithAgy: (idea: string, dryRun = false, signal?: AbortSignal) =>
     requestJson<{ ok: boolean; draft: GeneratedRoleDraft; usedFallback?: boolean }>(
       '/api/specialists/generate',
-      { method: 'POST', body: JSON.stringify({ idea, dryRun }) },
+      { method: 'POST', body: JSON.stringify({ idea, dryRun }), signal },
     ),
-  synthesizePreview: (payload: { sourceAttemptIds: string[]; instruction: string; dryRun?: boolean }) =>
+  synthesizePreview: (
+    payload: { sourceAttemptIds: string[]; instruction: string; dryRun?: boolean },
+    signal?: AbortSignal,
+  ) =>
     requestJson<SynthesizePreview>('/api/specialists/synthesize/preview', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal,
     }),
   synthesizeCommit: (payload: {
     mode: 'upgrade_in_place' | 'create_new';
@@ -65,6 +69,11 @@ export const specialistsApi = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  directHire: (id: string, payload: { engine?: EngineType; model?: string; note?: string } = {}) =>
+    requestJson<{ ok: boolean; specialist?: SpecialistProfile }>(
+      `/api/specialists/${encodeURIComponent(id)}/direct-hire`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   clone: (
     id: string,
     overrides: {
@@ -109,10 +118,11 @@ export const specialistsApi = {
       cwd?: string;
       dryRun?: boolean;
     },
+    signal?: AbortSignal,
   ) =>
     requestJson<{ ok: boolean; attemptA?: InterviewAttempt; attemptB?: InterviewAttempt }>(
       `/api/specialists/${encodeURIComponent(id)}/pk`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), signal },
     ),
   decide: (
     id: string,
@@ -137,14 +147,19 @@ export const specialistsApi = {
   chiefGenerateCase: (
     id: string,
     payload: { focusTopic: string; difficulty: 'senior' | 'staff' | 'principal'; dryRun?: boolean },
+    signal?: AbortSignal,
   ) =>
     requestJson<{ ok: boolean; interviewCase?: InterviewCase; specialist?: SpecialistProfile }>(
       `/api/specialists/${encodeURIComponent(id)}/chief-case`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), signal },
     ),
-  chiefEvaluateAttempt: (id: string, payload: { attemptId: string; dryRun?: boolean }) =>
+  chiefEvaluateAttempt: (
+    id: string,
+    payload: { attemptId: string; dryRun?: boolean },
+    signal?: AbortSignal,
+  ) =>
     requestJson<{ ok: boolean; evaluation?: InterviewerEvaluation; specialist?: SpecialistProfile }>(
       `/api/specialists/${encodeURIComponent(id)}/chief-eval`,
-      { method: 'POST', body: JSON.stringify(payload) },
+      { method: 'POST', body: JSON.stringify(payload), signal },
     ),
 };

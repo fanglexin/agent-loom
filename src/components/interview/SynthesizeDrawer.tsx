@@ -2,6 +2,7 @@ import { defineComponent, reactive, ref, watch } from 'vue';
 import type { EngineType, SpecialistProfile, SynthesizePreview } from '../../../shared/types';
 import { specialistsApi } from '../../api/specialistsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { AgentLoadingBanner, useAgentTaskTimer } from '../common/AgentLoadingBanner';
 
 export const SynthesizeDrawer = defineComponent({
   name: 'SynthesizeDrawer',
@@ -16,6 +17,7 @@ export const SynthesizeDrawer = defineComponent({
     const instruction = ref('');
     const preview = ref<SynthesizePreview | null>(null);
     const busy = ref('');
+    const synthTimer = useAgentTaskTimer();
 
     const commitForm = reactive({
       mode: 'upgrade_in_place' as 'upgrade_in_place' | 'create_new',
@@ -50,11 +52,18 @@ export const SynthesizeDrawer = defineComponent({
       }
       busy.value = 'preview';
       try {
-        const res = await specialistsApi.synthesizePreview({
-          sourceAttemptIds: props.selectedAttemptIds,
-          instruction: instruction.value.trim(),
-          dryRun,
-        });
+        const res = await synthTimer.run(
+          dryRun ? '快速结构化融合预览' : 'AI 总结优化预览',
+          (signal) =>
+            specialistsApi.synthesizePreview(
+              {
+                sourceAttemptIds: props.selectedAttemptIds,
+                instruction: instruction.value.trim(),
+                dryRun,
+              },
+              signal,
+            ),
+        );
         preview.value = res;
         commitForm.personaName = res.recommendedPersonaName;
         commitForm.name = res.recommendedName;
@@ -63,7 +72,11 @@ export const SynthesizeDrawer = defineComponent({
         commitForm.systemPrompt = res.nextSystemPrompt;
         commitForm.saveDraftLesson = Boolean(res.suggestedDraftLesson);
       } catch (err) {
-        store.showToast(`AI 融合预览失败：${(err as Error).message}`);
+        if ((err as Error).name === 'AbortError') {
+          store.showToast('已取消融合预览');
+        } else {
+          store.showToast(`AI 融合预览失败：${(err as Error).message}`);
+        }
       } finally {
         busy.value = '';
       }
@@ -163,12 +176,23 @@ export const SynthesizeDrawer = defineComponent({
                   disabled={busy.value === 'preview'}
                   onClick={() => runPreview(false)}
                 >
-                  {busy.value === 'preview' ? 'AI 总结优化中…' : '✨ AI 总结优化预览'}
+                  {busy.value === 'preview'
+                    ? `AI 总结中… ${(synthTimer.elapsedMs.value / 1000).toFixed(1)}s`
+                    : '✨ AI 总结优化预览'}
                 </button>
                 <button class="btn" disabled={busy.value === 'preview'} onClick={() => runPreview(true)}>
                   ⚡ 快速结构化预览
                 </button>
               </div>
+
+              <AgentLoadingBanner
+                active={synthTimer.active.value}
+                label={synthTimer.activeLabel.value}
+                elapsedMs={synthTimer.elapsedMs.value}
+                lastRecord={synthTimer.lastRecord.value}
+                history={synthTimer.history.value}
+                onCancel={synthTimer.cancel}
+              />
 
               {preview.value && (
                 <>
@@ -202,9 +226,12 @@ export const SynthesizeDrawer = defineComponent({
                         value={commitForm.engine}
                         onChange={(e) => (commitForm.engine = (e.target as HTMLSelectElement).value as EngineType)}
                       >
-                        <option value="antigravity">Antigravity (AGY)</option>
-                        <option value="codex">OpenAI Codex (只读)</option>
-                        <option value="ocr">Open Code Review (OCR)</option>
+                        {store.configurableEngines.value.map((eng) => (
+                          <option key={eng.engine} value={eng.engine}>
+                            {eng.available ? '● ' : '○ '}
+                            {eng.displayName}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label class="field-mini">

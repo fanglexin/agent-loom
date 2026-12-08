@@ -36,7 +36,7 @@ export const ScheduleDrawer = defineComponent({
       name: '',
       workflowId: '',
       requirement: '',
-      targetRepo: 'd:\\edgeros\\agent-guild',
+      targetRepo: '',
       frequency: 'daily' as ScheduleFrequency,
       timeOfDay: '09:00',
       daysOfWeek: [1, 2, 3, 4, 5] as number[],
@@ -62,7 +62,7 @@ export const ScheduleDrawer = defineComponent({
       form.name = '';
       form.workflowId = store.workflows.value[0]?.id || '';
       form.requirement = '';
-      form.targetRepo = 'd:\\edgeros\\agent-guild';
+      form.targetRepo = '';
       form.frequency = 'daily';
       form.timeOfDay = '09:00';
       form.daysOfWeek = [1, 2, 3, 4, 5];
@@ -271,7 +271,7 @@ export const ScheduleDrawer = defineComponent({
                   )}
 
                   <div class="field-mini" style="margin-top:8px;">
-                    <span>目标代码仓库 / 工作区目录</span>
+                    <span>工作区</span>
                     <DirectoryPicker
                       modelValue={form.targetRepo}
                       onUpdate:modelValue={(v) => (form.targetRepo = v)}
@@ -356,8 +356,8 @@ export const ScheduleDrawer = defineComponent({
                         {sch.bypassApprovals ? '自动全跑完' : '⚑ 到关键把关点暂停等你审校'}
                       </div>
                       <div>
-                        <span>目标目录：</span>
-                        <code>{sch.targetRepo}</code>
+                        <span>工作区：</span>
+                        <code>{sch.targetRepo || '未指定'}</code>
                       </div>
                       <div>
                         <span>预设需求：</span>

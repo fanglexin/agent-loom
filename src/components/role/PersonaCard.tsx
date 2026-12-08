@@ -1,5 +1,7 @@
-import { computed, defineComponent } from 'vue';
-import type { SpecialistProfile } from '../../../shared/types';
+import { computed, defineComponent, ref } from 'vue';
+import type { EngineType, SpecialistProfile } from '../../../shared/types';
+import { specialistsApi } from '../../api/specialistsApi';
+import { useGuildStore } from '../../composables/useGuildStore';
 
 const HIRE_META: Record<SpecialistProfile['hireStatus'], { label: string; cls: string }> = {
   hired: { label: '已正式上岗', cls: 'pill-hired' },
@@ -15,8 +17,32 @@ export const PersonaCard = defineComponent({
     lessonCount: { type: Number, default: 0 },
     artifactCount: { type: Number, default: 0 },
   },
-  emits: ['edit', 'clone', 'interview', 'consult', 'add-to-flow', 'delete'],
+  emits: ['edit', 'clone', 'interview', 'direct-hire', 'consult', 'add-to-flow', 'delete'],
   setup(props, { emit }) {
+    const store = useGuildStore();
+    const switchingEngine = ref(false);
+
+    async function quickSwitchEngine(nextEngine: EngineType) {
+      if (!nextEngine || nextEngine === props.specialist.engine) return;
+      switchingEngine.value = true;
+      try {
+        const engInfo = store.toolchain.value?.engines.find((e) => e.engine === nextEngine);
+        await specialistsApi.update(props.specialist.id, {
+          engine: nextEngine,
+          engineConfigured: true,
+          model: engInfo?.config.defaultModel || 'default',
+        });
+        await store.refreshSpecialists();
+        store.showToast(
+          `已将「${props.specialist.personaName || props.specialist.name}」切换至 ${engInfo?.displayName || nextEngine}`,
+        );
+      } catch (err) {
+        store.showToast(`切换引擎失败：${(err as Error).message}`);
+      } finally {
+        switchingEngine.value = false;
+      }
+    }
+
     const avatarChar = computed(() => {
       const text = (props.specialist.personaName || props.specialist.name || '专').trim();
       return text.slice(0, 1);
@@ -69,15 +95,26 @@ export const PersonaCard = defineComponent({
             <div class="persona-specs tabular">
               <div class="spec-row">
                 <span class="spec-k">挂载引擎</span>
-                {needsEngine ? (
-                  <span class="pill pill-checkpoint" style="width:fit-content;">
-                    待配置引擎
-                  </span>
-                ) : (
-                  <span class="engine-tag">
-                    {sp.engine} / {sp.sandbox === 'read-only' ? '只读' : '可写'}
-                  </span>
-                )}
+                <div class="role-engine-quick-switch">
+                  <select
+                    class="select"
+                    style="padding:2px 6px;font-size:11.5px;max-width:165px;"
+                    disabled={switchingEngine.value}
+                    value={sp.engine}
+                    title="可直接在此快速切换该角色使用的引擎（API 或本地 CLI）"
+                    onChange={(e) => void quickSwitchEngine((e.target as HTMLSelectElement).value as EngineType)}
+                  >
+                    {(store.toolchain.value?.engines || []).map((eng) => (
+                      <option key={eng.engine} value={eng.engine}>
+                        {eng.available ? '● ' : '○ '}
+                        {eng.displayName}
+                      </option>
+                    ))}
+                    {!(store.toolchain.value?.engines || []).some((e) => e.engine === sp.engine) && (
+                      <option value={sp.engine}>{sp.engine}</option>
+                    )}
+                  </select>
+                </div>
               </div>
               <div class="spec-row">
                 <span class="spec-k">面试战绩</span>
@@ -93,6 +130,13 @@ export const PersonaCard = defineComponent({
                 </span>
               </div>
             </div>
+
+            {sp.defaultWorkingDir && (
+              <div class="persona-goal-row" title={sp.defaultWorkingDir}>
+                <span class="spec-k">默认目录：</span>
+                <span style="font-family:var(--font-mono);font-size:11px;">{sp.defaultWorkingDir}</span>
+              </div>
+            )}
 
             {sp.outputContract && (
               <div class="persona-goal-row" title={sp.outputContract.userGoal}>
@@ -139,6 +183,15 @@ export const PersonaCard = defineComponent({
               <button class="btn btn-sm btn-accent" onClick={() => emit('interview', sp)}>
                 去面试
               </button>
+              {sp.hireStatus !== 'hired' && (
+                <button
+                  class="btn btn-sm btn-success"
+                  title="跳过面试考核流程，直接正式录用上岗"
+                  onClick={() => emit('direct-hire', sp)}
+                >
+                  ✅ 直接录用
+                </button>
+              )}
               <button
                 class="btn btn-sm"
                 title="克隆一个挂载不同引擎/侧重点的同岗位变体（如 A1@Codex 与 A2@AGY）"

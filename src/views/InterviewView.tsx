@@ -1,6 +1,7 @@
 import { computed, defineComponent, ref, watch } from 'vue';
 import type { EngineType, InterviewAttempt } from '../../shared/types';
 import { specialistsApi } from '../api/specialistsApi';
+import { AgentLoadingBanner, useAgentTaskTimer } from '../components/common/AgentLoadingBanner';
 import { MarkdownView } from '../components/common/MarkdownView';
 import { SynthesizeDrawer } from '../components/interview/SynthesizeDrawer';
 import { useGuildStore } from '../composables/useGuildStore';
@@ -26,6 +27,7 @@ export const InterviewView = defineComponent({
     const reviewerNotes = ref('');
     const switchEngineOnReject = ref<EngineType>('antigravity');
     const busyAction = ref('');
+    const interviewTimer = useAgentTaskTimer();
 
     const sp = computed(() => store.selectedSpecialist.value);
 
@@ -91,20 +93,30 @@ export const InterviewView = defineComponent({
       if (!sp.value) return;
       busyAction.value = dryRun ? 'dry' : 'live';
       try {
-        const res = await specialistsApi.runInterview(sp.value.id, {
-          caseId: customPrompt.value.trim() ? undefined : selectedCaseId.value || undefined,
-          customPrompt: customPrompt.value.trim() || undefined,
-          overrideEngine: overrideEngine.value,
-          dryRun,
-        });
+        const res = await interviewTimer.run(
+          dryRun ? '演练面试' : `实机面试 (${overrideEngine.value})`,
+          () =>
+            specialistsApi.runInterview(sp.value!.id, {
+              caseId: customPrompt.value.trim() ? undefined : selectedCaseId.value || undefined,
+              customPrompt: customPrompt.value.trim() || undefined,
+              overrideEngine: overrideEngine.value,
+              dryRun,
+            }),
+        );
         await store.refreshSpecialists();
         if (res.attempt) {
           activeAttemptId.value = res.attempt.id;
           checkedAttemptIds.value = [res.attempt.id];
         }
-        store.showToast(dryRun ? '演练面试已完成' : '实机面试已完成并永久归档至 SQLite + Markdown');
+        store.showToast(
+          dryRun
+            ? '演练面试已完成'
+            : `实机面试已完成（耗时 ${(interviewTimer.elapsedMs.value / 1000).toFixed(1)}s）并永久归档`,
+        );
       } catch (err) {
-        store.showToast(`面试失败：${(err as Error).message}`);
+        if ((err as Error).name !== 'AbortError') {
+          store.showToast(`面试失败：${(err as Error).message}`);
+        }
       } finally {
         busyAction.value = '';
       }
@@ -114,21 +126,35 @@ export const InterviewView = defineComponent({
       if (!sp.value) return;
       busyAction.value = 'pk';
       try {
-        const res = await specialistsApi.runPK(sp.value.id, {
-          caseId: customPrompt.value.trim() ? undefined : selectedCaseId.value || undefined,
-          customPrompt: customPrompt.value.trim() || undefined,
-          engineA: pkEngineA.value,
-          engineB: pkEngineB.value,
-          dryRun,
-        });
+        const res = await interviewTimer.run(
+          `双引擎 PK (${pkEngineA.value} vs ${pkEngineB.value})`,
+          (signal) =>
+            specialistsApi.runPK(
+              sp.value!.id,
+              {
+                caseId: customPrompt.value.trim() ? undefined : selectedCaseId.value || undefined,
+                customPrompt: customPrompt.value.trim() || undefined,
+                engineA: pkEngineA.value,
+                engineB: pkEngineB.value,
+                dryRun,
+              },
+              signal,
+            ),
+        );
         await store.refreshSpecialists();
         if (res.attemptA && res.attemptB) {
           activeAttemptId.value = res.attemptA.id;
           checkedAttemptIds.value = [res.attemptA.id, res.attemptB.id];
         }
-        store.showToast(`双引擎 PK 完成并已自动双选，可直接点「✨ 融合孵化下一代」`);
+        store.showToast(
+          `双引擎 PK 完成（耗时 ${(interviewTimer.elapsedMs.value / 1000).toFixed(1)}s）并已自动双选，可直接点「✨ 融合孵化下一代」`,
+        );
       } catch (err) {
-        store.showToast(`PK 失败：${(err as Error).message}`);
+        if ((err as Error).name === 'AbortError') {
+          store.showToast('已取消双引擎 PK');
+        } else {
+          store.showToast(`PK 失败：${(err as Error).message}`);
+        }
       } finally {
         busyAction.value = '';
       }
@@ -138,16 +164,28 @@ export const InterviewView = defineComponent({
       if (!sp.value) return;
       busyAction.value = 'chief-case';
       try {
-        const res = await specialistsApi.chiefGenerateCase(sp.value.id, {
-          focusTopic: chiefTopic.value.trim() || sp.value.tagline,
-          difficulty: chiefDifficulty.value,
-          dryRun,
-        });
+        const res = await interviewTimer.run('首席面试官出题', (signal) =>
+          specialistsApi.chiefGenerateCase(
+            sp.value!.id,
+            {
+              focusTopic: chiefTopic.value.trim() || sp.value!.tagline,
+              difficulty: chiefDifficulty.value,
+              dryRun,
+            },
+            signal,
+          ),
+        );
         await store.refreshSpecialists();
         if (res.interviewCase) selectedCaseId.value = res.interviewCase.id;
-        store.showToast(`首席面试官已生成大厂陷阱题：${res.interviewCase?.title}`);
+        store.showToast(
+          `首席面试官已生成大厂陷阱题（耗时 ${(interviewTimer.elapsedMs.value / 1000).toFixed(1)}s）：${res.interviewCase?.title}`,
+        );
       } catch (err) {
-        store.showToast(`出题失败：${(err as Error).message}`);
+        if ((err as Error).name === 'AbortError') {
+          store.showToast('已取消出题');
+        } else {
+          store.showToast(`出题失败：${(err as Error).message}`);
+        }
       } finally {
         busyAction.value = '';
       }
@@ -157,14 +195,45 @@ export const InterviewView = defineComponent({
       if (!sp.value || !activeAttempt.value) return;
       busyAction.value = 'chief-eval';
       try {
-        await specialistsApi.chiefEvaluateAttempt(sp.value.id, {
-          attemptId: activeAttempt.value.id,
-          dryRun,
-        });
+        await interviewTimer.run('首席面试官毒舌初评', (signal) =>
+          specialistsApi.chiefEvaluateAttempt(
+            sp.value!.id,
+            {
+              attemptId: activeAttempt.value!.id,
+              dryRun,
+            },
+            signal,
+          ),
+        );
         await store.refreshSpecialists();
-        store.showToast('首席面试官已完成毒舌客观初评（最终拍板权归你）');
+        store.showToast(
+          `首席面试官已完成初评（耗时 ${(interviewTimer.elapsedMs.value / 1000).toFixed(1)}s，最终拍板权归你）`,
+        );
       } catch (err) {
-        store.showToast(`初评失败：${(err as Error).message}`);
+        if ((err as Error).name === 'AbortError') {
+          store.showToast('已取消初评');
+        } else {
+          store.showToast(`初评失败：${(err as Error).message}`);
+        }
+      } finally {
+        busyAction.value = '';
+      }
+    }
+
+    async function handleDirectHire() {
+      if (!sp.value) return;
+      busyAction.value = 'direct-hire';
+      try {
+        const res = await specialistsApi.directHire(sp.value.id, {
+          engine: overrideEngine.value,
+        });
+        await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+        const hired = res.specialist || sp.value;
+        store.showToast(
+          `✅ 已跳过面试，直接录用「${hired.personaName || hired.name}」正式上岗（引擎：${hired.engine}）`,
+        );
+      } catch (err) {
+        store.showToast(`直接录用失败：${(err as Error).message}`);
       } finally {
         busyAction.value = '';
       }
@@ -272,12 +341,24 @@ export const InterviewView = defineComponent({
                       </div>
                     </div>
                   </div>
-                  <button
-                    class="btn btn-sm"
-                    onClick={() => store.openConsultDrawer(cur.id)}
-                  >
-                    💬 直接单聊提问
-                  </button>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    {cur.hireStatus !== 'hired' && (
+                      <button
+                        class="btn btn-sm btn-success"
+                        disabled={Boolean(busyAction.value)}
+                        title="跳过面试考核，直接将当前角色正式录用上岗"
+                        onClick={handleDirectHire}
+                      >
+                        {busyAction.value === 'direct-hire' ? '录用中…' : '⚡ 跳过面试 · 直接录用'}
+                      </button>
+                    )}
+                    <button
+                      class="btn btn-sm"
+                      onClick={() => store.openConsultDrawer(cur.id)}
+                    >
+                      💬 直接单聊提问
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -304,10 +385,12 @@ export const InterviewView = defineComponent({
                       value={overrideEngine.value}
                       onChange={(e) => (overrideEngine.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
-                      <option value="antigravity">Antigravity (AGY)</option>
-                      <option value="codex">OpenAI Codex (只读)</option>
-                      <option value="ocr">Open Code Review (OCR)</option>
-                      <option value="deterministic">Deterministic</option>
+                      {(store.toolchain.value?.engines || []).map((eng) => (
+                        <option key={eng.engine} value={eng.engine}>
+                          {eng.available ? '● ' : '○ '}
+                          {eng.displayName}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 </div>
@@ -335,22 +418,28 @@ export const InterviewView = defineComponent({
                     <span style="font-size:11.5px;color:var(--text-muted);">同题 PK：</span>
                     <select
                       class="select"
-                      style="width:110px;padding:4px 6px;"
+                      style="width:130px;padding:4px 6px;"
                       value={pkEngineA.value}
                       onChange={(e) => (pkEngineA.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
-                      <option value="antigravity">AGY</option>
-                      <option value="codex">Codex</option>
+                      {store.configurableEngines.value.map((eng) => (
+                        <option key={eng.engine} value={eng.engine}>
+                          {eng.displayName}
+                        </option>
+                      ))}
                     </select>
                     <span>vs</span>
                     <select
                       class="select"
-                      style="width:110px;padding:4px 6px;"
+                      style="width:130px;padding:4px 6px;"
                       value={pkEngineB.value}
                       onChange={(e) => (pkEngineB.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
-                      <option value="codex">Codex</option>
-                      <option value="antigravity">AGY</option>
+                      {store.configurableEngines.value.map((eng) => (
+                        <option key={eng.engine} value={eng.engine}>
+                          {eng.displayName}
+                        </option>
+                      ))}
                     </select>
                     <button
                       class="btn btn-sm btn-accent"
@@ -362,8 +451,20 @@ export const InterviewView = defineComponent({
                   </div>
                 </div>
 
+                <div style="margin-top:8px;">
+                  <AgentLoadingBanner
+                    active={interviewTimer.active.value}
+                    label={interviewTimer.activeLabel.value}
+                    elapsedMs={interviewTimer.elapsedMs.value}
+                    lastRecord={interviewTimer.lastRecord.value}
+                    history={interviewTimer.history.value}
+                    cancellable={busyAction.value !== 'live' && busyAction.value !== 'dry'}
+                    onCancel={interviewTimer.cancel}
+                  />
+                </div>
+
                 <div class="chief-gen-row">
-                  <span class="pill pill-checkpoint">严衡 · 主考官出题</span>
+                  <span class="pill pill-checkpoint">严衡 · 吏部考功郎出题</span>
                   <input
                     class="input"
                     style="flex:1;"
@@ -562,9 +663,11 @@ export const InterviewView = defineComponent({
                           (switchEngineOnReject.value = (e.target as HTMLSelectElement).value as EngineType)
                         }
                       >
-                        <option value="antigravity">Antigravity</option>
-                        <option value="codex">OpenAI Codex</option>
-                        <option value="ocr">OCR</option>
+                        {store.configurableEngines.value.map((eng) => (
+                          <option key={eng.engine} value={eng.engine}>
+                            {eng.displayName}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   </div>

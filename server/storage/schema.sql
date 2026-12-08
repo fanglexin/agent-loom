@@ -8,11 +8,19 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 CREATE TABLE IF NOT EXISTS device_engines (
   engine TEXT PRIMARY KEY,
   display_name TEXT NOT NULL,
+  adapter_kind TEXT NOT NULL DEFAULT 'antigravity',
+  provider_preset TEXT,
   binary_override TEXT,
+  base_url TEXT,
+  api_key TEXT,
+  custom_args TEXT,
+  available_models_json TEXT NOT NULL DEFAULT '[]',
   default_model TEXT NOT NULL DEFAULT 'default',
   default_timeout_sec INTEGER NOT NULL DEFAULT 300,
   max_concurrency INTEGER NOT NULL DEFAULT 2,
   supports_streaming INTEGER NOT NULL DEFAULT 1,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL DEFAULT 'builtin',
   notes TEXT,
   updated_at TEXT NOT NULL
 );
@@ -107,6 +115,9 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 CREATE INDEX IF NOT EXISTS idx_runs_started
   ON workflow_runs(started_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_runs_workflow_started
+  ON workflow_runs(workflow_id, started_at DESC);
+
 CREATE TABLE IF NOT EXISTS run_node_executions (
   run_id TEXT NOT NULL,
   node_id TEXT NOT NULL,
@@ -136,6 +147,9 @@ CREATE TABLE IF NOT EXISTS run_node_executions (
   PRIMARY KEY (run_id, node_id),
   FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_node_exec_node
+  ON run_node_executions(node_id);
 
 CREATE TABLE IF NOT EXISTS lessons (
   id TEXT PRIMARY KEY,

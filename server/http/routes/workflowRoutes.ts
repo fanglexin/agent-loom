@@ -25,6 +25,7 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
       name: String(body.name || '自定义专家编排图').trim(),
       description: String(body.description || '').trim(),
       requireHiredOnly: Boolean(body.requireHiredOnly),
+      entryMode: body.entryMode === 'direct_role' ? 'direct_role' : 'requirement_composer',
       nodes: Array.isArray(body.nodes) ? body.nodes : [],
       edges: Array.isArray(body.edges) ? body.edges : [],
       updatedAt: new Date().toISOString(),
@@ -52,10 +53,26 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
     json(200, ctx.repo.listRuns(40));
   });
 
+  router.get('/api/workflows/:id/nodes/:nodeId/history', ({ params, url, json }) => {
+    const limitParam = Number(url.searchParams.get('limit') || 50);
+    const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, limitParam)) : 50;
+    const includeDryRunParam = url.searchParams.get('includeDryRun');
+    const includeDryRun = includeDryRunParam === null ? true : includeDryRunParam !== '0' && includeDryRunParam !== 'false';
+    const specialistId = url.searchParams.get('specialistId') || undefined;
+    const items = ctx.repo.listNodeExecutionHistory({
+      workflowId: params.id,
+      nodeId: params.nodeId,
+      specialistId,
+      includeDryRun,
+      limit,
+    });
+    json(200, items);
+  });
+
   router.post('/api/runs', async ({ readJson, json }) => {
     const body = await readJson();
-    const targetRepo = String(body.targetRepo || ctx.repo.paths.projectRoot);
-    if (targetRepo.trim()) ctx.repo.touchRecentDirectory(targetRepo.trim());
+    const targetRepo = typeof body.targetRepo === 'string' ? body.targetRepo.trim() : '';
+    if (targetRepo) ctx.repo.touchRecentDirectory(targetRepo);
     const prep = startDagWorkflow(
       ctx.repo,
       ctx.engines,
@@ -90,6 +107,8 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
     }
     const res = resolveRunCheckpoint(params.id, {
       action,
+      nodeId: body.nodeId ? String(body.nodeId) : undefined,
+      rejectTargetNodeId: body.rejectTargetNodeId ? String(body.rejectTargetNodeId) : undefined,
       feedback: body.feedback ? String(body.feedback) : undefined,
       finalContent: body.finalContent !== undefined ? String(body.finalContent) : undefined,
       finalHandoff: body.finalHandoff !== undefined ? String(body.finalHandoff) : undefined,

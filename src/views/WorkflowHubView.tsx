@@ -1,8 +1,19 @@
 import { Background } from '@vue-flow/background';
 import { Controls } from '@vue-flow/controls';
-import { Handle, MarkerType, Position, VueFlow, type Connection, type Edge, type Node } from '@vue-flow/core';
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  getBezierPath,
+  Handle,
+  MarkerType,
+  Position,
+  VueFlow,
+  type Connection,
+  type Edge,
+  type Node,
+} from '@vue-flow/core';
 import dagre from 'dagre';
-import { computed, defineComponent, ref, watch } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { DagNodeConfig, DagWorkflow, NodeRunRecord } from '../../shared/types';
 import { workflowsApi } from '../api/workflowsApi';
 import { DirectoryPicker } from '../components/common/DirectoryPicker';
@@ -12,11 +23,6 @@ import { WorkflowListView } from '../components/workflow/WorkflowListView';
 import { useGuildStore } from '../composables/useGuildStore';
 
 const START_NODE_ID = '__START__';
-
-const RECENT_REPOS = [
-  'd:\\edgeros\\agent-guild',
-  'd:\\edgeros\\aco-web\\aco-hub-feat-code',
-];
 
 const STATUS_LABEL: Record<string, string> = {
   pending: '待执行',
@@ -36,15 +42,45 @@ export const WorkflowHubView = defineComponent({
   setup() {
     const store = useGuildStore();
     const requirement = ref('');
-    const targetRepo = ref('d:\\edgeros\\agent-guild');
+    const targetRepo = ref('');
     const selectedId = ref<string>(START_NODE_ID);
+    const selectedEdgeId = ref<string | null>(null);
     const addPopoverOpen = ref(false);
+    const wireMenuKind = ref<null | 'serial' | 'parallel' | 'review'>(null);
+    const parallelModalOpen = ref(false);
+    const parallelWorkerIds = ref<string[]>([]);
+    const parallelEvalId = ref('');
     const moreMenuOpen = ref(false);
     const artifactFullscreen = ref(false);
     const runningBusy = ref(false);
     const savingWf = ref(false);
+    const nowTick = ref(Date.now());
+    let tickTimer: ReturnType<typeof setInterval> | null = null;
+
+    function handleKeydown(e: KeyboardEvent) {
+      if (!selectedEdgeId.value) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        removeEdge(selectedEdgeId.value);
+      }
+    }
+
+    onMounted(() => {
+      tickTimer = setInterval(() => {
+        nowTick.value = Date.now();
+      }, 1000);
+      window.addEventListener('keydown', handleKeydown);
+    });
+    onBeforeUnmount(() => {
+      if (tickTimer) clearInterval(tickTimer);
+      window.removeEventListener('keydown', handleKeydown);
+    });
 
     const localWf = ref<DagWorkflow | null>(null);
+
+    const isDirectRoleMode = computed(() => localWf.value?.entryMode === 'direct_role');
 
     watch(
       () => store.activeWorkflow.value,
@@ -54,6 +90,10 @@ export const WorkflowHubView = defineComponent({
           return;
         }
         localWf.value = JSON.parse(JSON.stringify(wf)) as DagWorkflow;
+        selectedEdgeId.value = null;
+        if (wf.entryMode === 'direct_role' && selectedId.value === START_NODE_ID && wf.nodes.length > 0) {
+          selectedId.value = wf.nodes[0].id;
+        }
       },
       { immediate: true, deep: true },
     );
@@ -89,12 +129,17 @@ export const WorkflowHubView = defineComponent({
       return store.runs.value.find((r) => r.workflowId === wfId) || null;
     });
 
-    // Compute root expert nodes (in-degree 0 among sequence edges) to visually connect from __START__
+    // Compute entry/root expert nodes (prefer explicit __START__ edges; fallback to in-degree 0)
     const rootNodeIds = computed(() => {
       const wf = localWf.value;
       if (!wf) return [];
+      const explicitStarts = wf.edges
+        .filter((e) => e.kind !== 'loop_on_fail' && e.source === START_NODE_ID)
+        .map((e) => e.target)
+        .filter((tid) => wf.nodes.some((n) => n.id === tid && n.enabled));
+      if (explicitStarts.length > 0) return explicitStarts;
       const incoming = new Set(
-        wf.edges.filter((e) => e.kind !== 'loop_on_fail').map((e) => e.target),
+        wf.edges.filter((e) => e.kind !== 'loop_on_fail' && e.source !== START_NODE_ID).map((e) => e.target),
       );
       const roots = wf.nodes.filter((n) => n.enabled && !incoming.has(n.id)).map((n) => n.id);
       return roots.length > 0 ? roots : wf.nodes.slice(0, 1).map((n) => n.id);
@@ -111,6 +156,22 @@ export const WorkflowHubView = defineComponent({
           ? Math.round(wf.nodes.reduce((sum, n) => sum + n.position.y, 0) / wf.nodes.length)
           : 140;
 
+      const expertNodes: Node[] = wf.nodes.map((n) => ({
+        id: n.id,
+        type: 'expert',
+        position: { x: n.position.x, y: n.position.y },
+        data: {
+          config: n,
+          specialist: spMap.value.get(n.specialistId),
+          runNode: run?.nodes[n.id],
+          selected: selectedId.value === n.id,
+        },
+      }));
+
+      if (isDirectRoleMode.value) {
+        return expertNodes;
+      }
+
       const startNode: Node = {
         id: START_NODE_ID,
         type: 'start',
@@ -124,47 +185,77 @@ export const WorkflowHubView = defineComponent({
         },
       };
 
-      const expertNodes: Node[] = wf.nodes.map((n) => ({
-        id: n.id,
-        type: 'expert',
-        position: { x: n.position.x, y: n.position.y },
-        data: {
-          config: n,
-          specialist: spMap.value.get(n.specialistId),
-          runNode: run?.nodes[n.id],
-          selected: selectedId.value === n.id,
-        },
-      }));
-
       return [startNode, ...expertNodes];
     });
 
     const flowEdges = computed<Edge[]>(() => {
       const wf = localWf.value;
       if (!wf) return [];
-      const startEdges: Edge[] = rootNodeIds.value.map((rid) => ({
-        id: `e-start-${rid}`,
-        source: START_NODE_ID,
-        target: rid,
-        animated: latestRunForWorkflow.value?.status === 'running',
-        markerEnd: MarkerType.ArrowClosed,
-        style: { stroke: '#2563eb', strokeDasharray: '4 4', strokeWidth: 1.6 },
-      }));
+      const run = latestRunForWorkflow.value;
 
-      const userEdges: Edge[] = wf.edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        label: e.kind === 'loop_on_fail' ? e.label || '↩ 打回返工' : e.label,
-        animated: e.kind === 'loop_on_fail',
-        markerEnd: MarkerType.ArrowClosed,
-        style:
-          e.kind === 'loop_on_fail'
-            ? { stroke: '#d97706', strokeDasharray: '6 4', strokeWidth: 1.8 }
-            : { stroke: '#94a3b8', strokeWidth: 1.75 },
-      }));
+      // Only render real explicit edges in wf.edges — newly added roles are NOT auto-linked!
+      return wf.edges
+        .filter((e) => !(isDirectRoleMode.value && e.source === START_NODE_ID))
+        .map((e) => {
+          const isSelected = selectedEdgeId.value === e.id;
+          const isLoop = e.kind === 'loop_on_fail';
+          const isStartEdge = e.source === START_NODE_ID;
+          const srcStatus = isStartEdge ? undefined : run?.nodes[e.source]?.status;
+          const tgtStatus = run?.nodes[e.target]?.status;
 
-      return [...startEdges, ...userEdges];
+          // Animate edge flowing toward next role when source A is working (or start -> running target)
+          const isFlowing = isLoop
+            ? srcStatus === 'running' || tgtStatus === 'rejected_by_peer'
+            : isStartEdge
+              ? tgtStatus === 'running'
+              : srcStatus === 'running';
+
+          const displayLabel = isLoop
+            ? e.condition?.trim()
+              ? `↩ ${e.condition.trim().slice(0, 18)}`
+              : e.label || '↩ 打回返工'
+            : e.label || (isStartEdge ? '起点触发' : '');
+
+          const strokeColor = isLoop
+            ? isSelected
+              ? '#b45309'
+              : '#d97706'
+            : isFlowing
+              ? '#2563eb'
+              : isStartEdge
+                ? isSelected
+                  ? '#1d4ed8'
+                  : '#3b82f6'
+                : isSelected
+                  ? '#2563eb'
+                  : '#94a3b8';
+
+          return {
+            id: e.id,
+            type: 'guild',
+            source: e.source,
+            target: e.target,
+            interactionWidth: 26,
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              color: strokeColor,
+            },
+            data: {
+              kind: e.kind || 'sequence',
+              isStartEdge,
+              isLoop,
+              isSelected,
+              isFlowing,
+              label: displayLabel,
+              strokeColor,
+            },
+          };
+        });
+    });
+
+    const selectedEdge = computed(() => {
+      if (!localWf.value || !selectedEdgeId.value) return null;
+      return localWf.value.edges.find((e) => e.id === selectedEdgeId.value) || null;
     });
 
     const selectedExpertNode = computed<DagNodeConfig | null>(() => {
@@ -195,7 +286,7 @@ export const WorkflowHubView = defineComponent({
         g.setNode(n.id, { width: 240, height: 112 });
       }
       for (const e of localWf.value.edges) {
-        if (e.kind !== 'loop_on_fail') g.setEdge(e.source, e.target);
+        if (e.kind !== 'loop_on_fail' && e.source !== START_NODE_ID) g.setEdge(e.source, e.target);
       }
       dagre.layout(g);
       localWf.value = {
@@ -222,6 +313,7 @@ export const WorkflowHubView = defineComponent({
         label: sp.personaName || sp.name,
         moduleKey: `${localWf.value.id}:${id}`,
         inheritModuleContext: true,
+        workingDirMode: 'inherit_upstream',
         maxRejectLoops: 2,
         position: { x: maxX + 270, y: 120 + (localWf.value.nodes.length % 3) * 110 },
         enabled: true,
@@ -232,33 +324,285 @@ export const WorkflowHubView = defineComponent({
       void persistWorkflow(false);
     }
 
+    function openParallelWizard() {
+      const candidates = store.specialists.value.filter((s) => !s.isMetaInterviewer);
+      parallelWorkerIds.value = candidates.slice(0, Math.min(3, candidates.length)).map((s) => s.id);
+      parallelEvalId.value = candidates[Math.min(3, candidates.length - 1)]?.id || candidates[0]?.id || '';
+      parallelModalOpen.value = true;
+    }
+
+    function toggleParallelWorker(spId: string) {
+      const set = new Set(parallelWorkerIds.value);
+      if (set.has(spId)) set.delete(spId);
+      else set.add(spId);
+      parallelWorkerIds.value = [...set];
+    }
+
+    function insertParallelEvalGroup() {
+      if (!localWf.value) return;
+      if (parallelWorkerIds.value.length < 2 || !parallelEvalId.value) {
+        store.showToast('请至少选择 2 位并行执行角色和 1 位汇总评估角色');
+        return;
+      }
+      const baseX = localWf.value.nodes.reduce((m, n) => Math.max(m, n.position.x), 40) + (localWf.value.nodes.length ? 280 : 60);
+      const stamp = Date.now().toString(36).slice(-4);
+      const workerNodeIds: string[] = [];
+
+      parallelWorkerIds.value.forEach((spId, idx) => {
+        const sp = spMap.value.get(spId);
+        if (!sp) return;
+        const nid = `node-${sp.id}-${stamp}-${idx + 1}`;
+        workerNodeIds.push(nid);
+        localWf.value!.nodes.push({
+          id: nid,
+          specialistId: sp.id,
+          label: `${sp.personaName || sp.name}（并行 ${idx + 1}）`,
+          moduleKey: `${localWf.value!.id}:${nid}`,
+          inheritModuleContext: true,
+          workingDirMode: 'inherit_upstream',
+          maxRejectLoops: 2,
+          position: { x: baseX, y: 60 + idx * 135 },
+          enabled: true,
+          requireApproval: false,
+        });
+      });
+
+      const evalSp = spMap.value.get(parallelEvalId.value);
+      if (evalSp && workerNodeIds.length > 0) {
+        const evalNid = `node-${evalSp.id}-eval-${stamp}`;
+        localWf.value.nodes.push({
+          id: evalNid,
+          specialistId: evalSp.id,
+          label: `${evalSp.personaName || evalSp.name}（汇总评估）`,
+          moduleKey: `${localWf.value.id}:${evalNid}`,
+          inheritModuleContext: true,
+          workingDirMode: 'inherit_upstream',
+          joinStrategy: 'wait_all',
+          joinEvaluationPrompt: true,
+          maxRejectLoops: 2,
+          position: { x: baseX + 340, y: 60 + ((workerNodeIds.length - 1) * 135) / 2 },
+          enabled: true,
+          requireApproval: true,
+        });
+        for (const wid of workerNodeIds) {
+          localWf.value.edges.push({
+            id: `e-${wid}-${evalNid}`,
+            source: wid,
+            target: evalNid,
+            kind: 'sequence',
+            label: '并行产物',
+          });
+        }
+        selectedId.value = evalNid;
+      }
+
+      parallelModalOpen.value = false;
+      autoLayout();
+      store.showToast(`⚡ 已生成 ${workerNodeIds.length} 路并行 + 1 路汇总评估拓扑`);
+    }
+
+    function toggleEntryMode() {
+      if (!localWf.value) return;
+      const next = localWf.value.entryMode === 'direct_role' ? 'requirement_composer' : 'direct_role';
+      localWf.value.entryMode = next;
+      if (next === 'direct_role' && selectedId.value === START_NODE_ID && localWf.value.nodes.length > 0) {
+        selectedId.value = localWf.value.nodes[0].id;
+      }
+      void persistWorkflow(false);
+      store.showToast(
+        next === 'direct_role'
+          ? '🎯 已切换为「直达角色」模式（隐藏任务需求发起台，可直接点启动）'
+          : '📌 已切回「需求发起台」模式',
+      );
+    }
+
+    function ensureEdge(
+      source: string,
+      target: string,
+      kind: 'sequence' | 'loop_on_fail' = 'sequence',
+      label?: string,
+    ): string | null {
+      if (!localWf.value || !source || !target || source === target || target === START_NODE_ID) return null;
+      const existing = localWf.value.edges.find(
+        (e) => e.source === source && e.target === target && (e.kind || 'sequence') === kind,
+      );
+      if (existing) return existing.id;
+      const newEdgeId = `e-${kind === 'loop_on_fail' ? 'rej-' : ''}${source}-${target}-${Date.now().toString(36).slice(-3)}`;
+      localWf.value.edges.push({
+        id: newEdgeId,
+        source,
+        target,
+        kind,
+        label,
+      });
+      return newEdgeId;
+    }
+
+    function createNodeForSpecialist(specialistId: string, pos: { x: number; y: number }): DagNodeConfig | null {
+      if (!localWf.value) return null;
+      const sp = spMap.value.get(specialistId);
+      if (!sp) return null;
+      const id = `node-${sp.id}-${Date.now().toString(36).slice(-3)}`;
+      const node: DagNodeConfig = {
+        id,
+        specialistId: sp.id,
+        label: sp.personaName || sp.name,
+        moduleKey: `${localWf.value.id}:${id}`,
+        inheritModuleContext: true,
+        workingDirMode: 'inherit_upstream',
+        maxRejectLoops: 2,
+        position: pos,
+        enabled: true,
+        requireApproval: false,
+      };
+      localWf.value.nodes.push(node);
+      return node;
+    }
+
+    function quickWireSerial(target: { nodeId?: string; specialistId?: string }) {
+      const src = selectedExpertNode.value;
+      if (!localWf.value || !src) return;
+      let targetNode = target.nodeId
+        ? localWf.value.nodes.find((n) => n.id === target.nodeId) || null
+        : null;
+      if (!targetNode && target.specialistId) {
+        targetNode = createNodeForSpecialist(target.specialistId, {
+          x: src.position.x + 300,
+          y: src.position.y,
+        });
+      }
+      if (!targetNode || targetNode.id === src.id) return;
+      ensureEdge(src.id, targetNode.id, 'sequence');
+      wireMenuKind.value = null;
+      selectedId.value = targetNode.id;
+      void persistWorkflow(false);
+      store.showToast(`→ 已串联：${src.label} → ${targetNode.label}`);
+    }
+
+    function quickWireParallel(target: { nodeId?: string; specialistId?: string }) {
+      const anchor = selectedExpertNode.value;
+      if (!localWf.value || !anchor) return;
+      let peerNode = target.nodeId
+        ? localWf.value.nodes.find((n) => n.id === target.nodeId) || null
+        : null;
+      if (!peerNode && target.specialistId) {
+        peerNode = createNodeForSpecialist(target.specialistId, {
+          x: anchor.position.x,
+          y: anchor.position.y + 150,
+        });
+      }
+      if (!peerNode || peerNode.id === anchor.id) return;
+
+      // Mirror anchor's upstream sequence sources so both run in parallel
+      const upstreams = localWf.value.edges
+        .filter((e) => e.kind !== 'loop_on_fail' && e.target === anchor.id)
+        .map((e) => e.source);
+      if (upstreams.length > 0) {
+        for (const u of upstreams) ensureEdge(u, peerNode.id, 'sequence');
+      } else if (!isDirectRoleMode.value) {
+        // Connect both from __START__ so they fire in parallel from the start
+        ensureEdge(START_NODE_ID, anchor.id, 'sequence');
+        ensureEdge(START_NODE_ID, peerNode.id, 'sequence');
+      }
+
+      // If anchor already feeds into downstream node(s), fan peer into them too
+      const downstreams = localWf.value.edges
+        .filter((e) => e.kind !== 'loop_on_fail' && e.source === anchor.id)
+        .map((e) => e.target);
+      for (const d of downstreams) {
+        if (d !== peerNode.id) ensureEdge(peerNode.id, d, 'sequence');
+      }
+
+      wireMenuKind.value = null;
+      void persistWorkflow(false);
+      store.showToast(`⑂ 已并联：${anchor.label} ∥ ${peerNode.label}`);
+    }
+
+    function quickWireReviewLoop(target: { nodeId?: string; specialistId?: string }) {
+      const worker = selectedExpertNode.value;
+      if (!localWf.value || !worker) return;
+      let reviewer = target.nodeId
+        ? localWf.value.nodes.find((n) => n.id === target.nodeId) || null
+        : null;
+      if (!reviewer && target.specialistId) {
+        reviewer = createNodeForSpecialist(target.specialistId, {
+          x: worker.position.x + 300,
+          y: worker.position.y,
+        });
+      }
+      if (!reviewer || reviewer.id === worker.id) return;
+      ensureEdge(worker.id, reviewer.id, 'sequence', '提交评审');
+      const loopId = ensureEdge(reviewer.id, worker.id, 'loop_on_fail', '↩ 评审打回返工');
+      if (loopId) selectedEdgeId.value = loopId;
+      wireMenuKind.value = null;
+      void persistWorkflow(false);
+      store.showToast(`↩ 已建立评审闭环：${worker.label} ⇄ ${reviewer.label}`);
+    }
+
+    function toggleStartTriggerForSelected() {
+      const node = selectedExpertNode.value;
+      if (!localWf.value || !node) return;
+      const existing = localWf.value.edges.find(
+        (e) => e.source === START_NODE_ID && e.target === node.id && e.kind !== 'loop_on_fail',
+      );
+      if (existing) {
+        removeEdge(existing.id);
+      } else {
+        ensureEdge(START_NODE_ID, node.id, 'sequence');
+        void persistWorkflow(false);
+        store.showToast(`📌 已将「${node.label}」连到需求起点`);
+      }
+    }
+
     function onConnect(conn: Connection) {
       if (!localWf.value || !conn.source || !conn.target) return;
-      if (conn.source === START_NODE_ID || conn.target === START_NODE_ID) return;
+      if (conn.target === START_NODE_ID) return;
       if (conn.source === conn.target) return;
-      const dup = localWf.value.edges.some((e) => e.source === conn.source && e.target === conn.target);
+      const dup = localWf.value.edges.some(
+        (e) => e.source === conn.source && e.target === conn.target && e.kind !== 'loop_on_fail',
+      );
       if (dup) return;
+      const newEdgeId = `e-${conn.source}-${conn.target}-${Date.now().toString(36).slice(-3)}`;
       localWf.value.edges.push({
-        id: `e-${conn.source}-${conn.target}-${Date.now().toString(36).slice(-3)}`,
+        id: newEdgeId,
         source: conn.source,
         target: conn.target,
         kind: 'sequence',
       });
+      selectedEdgeId.value = newEdgeId;
       void persistWorkflow(false);
     }
 
     function onEdgeClick(evt: { edge: Edge }) {
-      if (!localWf.value || evt.edge.id.startsWith('e-start-')) return;
-      const edge = localWf.value.edges.find((e) => e.id === evt.edge.id);
-      if (!edge) return;
+      if (!localWf.value) return;
+      selectedEdgeId.value = evt.edge.id;
+    }
+
+    function toggleEdgeKindById(edgeId: string) {
+      if (!localWf.value) return;
+      const edge = localWf.value.edges.find((e) => e.id === edgeId);
+      if (!edge || edge.source === START_NODE_ID) return;
       edge.kind = edge.kind === 'loop_on_fail' ? 'sequence' : 'loop_on_fail';
       edge.label = edge.kind === 'loop_on_fail' ? '↩ 打回返工' : undefined;
       void persistWorkflow(false);
       store.showToast(
         edge.kind === 'loop_on_fail'
-          ? '已将该连线切换为「橙色虚线 · 专家打回返工线」'
-          : '已切换回「实线 · 正常顺序流转」',
+          ? '已切换为「橙色虚线 · 评审打回返工线」'
+          : '已切换为「实线 · 正常顺序流转」',
       );
+    }
+
+    function toggleSelectedEdgeKind() {
+      if (!selectedEdge.value) return;
+      toggleEdgeKindById(selectedEdge.value.id);
+    }
+
+    function removeEdge(edgeId: string) {
+      if (!localWf.value) return;
+      localWf.value.edges = localWf.value.edges.filter((e) => e.id !== edgeId);
+      if (selectedEdgeId.value === edgeId) selectedEdgeId.value = null;
+      void persistWorkflow(false);
+      store.showToast('已删除连线');
     }
 
     function onNodeDragStop(evt: { node: Node }) {
@@ -284,7 +628,7 @@ export const WorkflowHubView = defineComponent({
       entryNodeId?: string,
     ) {
       if (!localWf.value) return;
-      if (executionMode === 'live' && requirement.value.trim().length < 2) {
+      if (executionMode === 'live' && !isDirectRoleMode.value && requirement.value.trim().length < 2) {
         selectedId.value = START_NODE_ID;
         store.showToast('请先在右侧「任务需求发起台」填写本次任务需求');
         return;
@@ -295,7 +639,11 @@ export const WorkflowHubView = defineComponent({
         await persistWorkflow(false);
         const run = await workflowsApi.startRun({
           workflowId: localWf.value.id,
-          requirement: requirement.value.trim() || '执行流程连线拓扑校验',
+          requirement:
+            requirement.value.trim() ||
+            (isDirectRoleMode.value
+              ? localWf.value.description?.trim() || '按当前角色职责与工作目录直接执行'
+              : '执行流程连线拓扑校验'),
           targetRepo: targetRepo.value.trim(),
           mode,
           entryNodeId,
@@ -409,6 +757,16 @@ export const WorkflowHubView = defineComponent({
                 </div>
               )}
 
+              <button class="btn btn-sm" onClick={openParallelWizard} title="一键生成 A/B/C 并行执行 → D 汇总评估">
+                ⚡ 并行评估组
+              </button>
+              <button
+                class={`btn btn-sm ${isDirectRoleMode.value ? 'btn-accent' : ''}`}
+                title="切换是否需要「任务需求发起台」，直达角色模式可直接由首角色启动"
+                onClick={toggleEntryMode}
+              >
+                {isDirectRoleMode.value ? '🎯 直达角色' : '📌 含发起台'}
+              </button>
               <button class="btn btn-sm" onClick={autoLayout}>
                 自动排布
               </button>
@@ -425,7 +783,7 @@ export const WorkflowHubView = defineComponent({
                   class="btn btn-sm btn-primary"
                   disabled={runningBusy.value}
                   onClick={() => {
-                    if (requirement.value.trim().length < 2) {
+                    if (!isDirectRoleMode.value && requirement.value.trim().length < 2) {
                       selectedId.value = START_NODE_ID;
                       store.showToast('请在右侧「任务需求发起台」输入需求后启动');
                     } else {
@@ -467,6 +825,149 @@ export const WorkflowHubView = defineComponent({
           <div class="dag-main-dual">
             {!artifactFullscreen.value && (
               <div class="canvas-wrap">
+                {/* Contextual Quick-Wire Bar when an expert node is selected */}
+                {selectedExpertNode.value && (
+                  <div class="canvas-quick-wire-bar">
+                    <span class="quick-wire-node-tag" title={selectedExpertNode.value.label}>
+                      🎯 {selectedExpertNode.value.label}
+                    </span>
+                    <button
+                      class={`btn btn-sm ${wireMenuKind.value === 'serial' ? 'btn-primary' : ''}`}
+                      title="串联下一个角色（A → B）"
+                      onClick={() =>
+                        (wireMenuKind.value = wireMenuKind.value === 'serial' ? null : 'serial')
+                      }
+                    >
+                      → 串联下个
+                    </button>
+                    <button
+                      class={`btn btn-sm ${wireMenuKind.value === 'parallel' ? 'btn-primary' : ''}`}
+                      title="并联同级角色（共享上下游连线）"
+                      onClick={() =>
+                        (wireMenuKind.value = wireMenuKind.value === 'parallel' ? null : 'parallel')
+                      }
+                    >
+                      ⑂ 并联同级
+                    </button>
+                    <button
+                      class={`btn btn-sm ${wireMenuKind.value === 'review' ? 'btn-warning' : ''}`}
+                      title="一键建立「提交评审 + 失败打回返工」双向闭环"
+                      onClick={() =>
+                        (wireMenuKind.value = wireMenuKind.value === 'review' ? null : 'review')
+                      }
+                    >
+                      ↩ 评审闭环
+                    </button>
+                    {!isDirectRoleMode.value && (
+                      <button
+                        class={`btn btn-sm ${
+                          wf.edges.some(
+                            (e) =>
+                              e.source === START_NODE_ID &&
+                              e.target === selectedExpertNode.value!.id &&
+                              e.kind !== 'loop_on_fail',
+                          )
+                            ? 'btn-accent'
+                            : ''
+                        }`}
+                        title="切换是否由「需求输入起点」直接触发该角色"
+                        onClick={toggleStartTriggerForSelected}
+                      >
+                        {wf.edges.some(
+                          (e) =>
+                            e.source === START_NODE_ID &&
+                            e.target === selectedExpertNode.value!.id &&
+                            e.kind !== 'loop_on_fail',
+                        )
+                          ? '📌 已连起点'
+                          : '📌 连到起点'}
+                      </button>
+                    )}
+
+                    {wireMenuKind.value && (
+                      <div class="quick-wire-popover">
+                        <div class="section-label" style="display:flex;justify-content:space-between;align-items:center;">
+                          <span>
+                            {wireMenuKind.value === 'serial'
+                              ? '选择要串联到下游的角色（A → B）'
+                              : wireMenuKind.value === 'parallel'
+                                ? '选择要与当前角色并联的角色（A ∥ B）'
+                                : '选择评审把关角色（一键建 A → 评审 ⇢ A 闭环）'}
+                          </span>
+                          <button
+                            class="btn btn-sm"
+                            style="padding:1px 6px;font-size:10.5px;"
+                            onClick={() => (wireMenuKind.value = null)}
+                          >
+                            关
+                          </button>
+                        </div>
+                        {wf.nodes.filter((n) => n.id !== selectedExpertNode.value!.id).length > 0 && (
+                          <div class="quick-wire-section">
+                            <div class="quick-wire-sub">画布已有节点</div>
+                            <div class="add-expert-list" style="max-height:140px;">
+                              {wf.nodes
+                                .filter((n) => n.id !== selectedExpertNode.value!.id)
+                                .map((n) => {
+                                  const nsp = spMap.value.get(n.specialistId);
+                                  return (
+                                    <button
+                                      key={n.id}
+                                      type="button"
+                                      class="add-expert-row"
+                                      onClick={() => {
+                                        if (wireMenuKind.value === 'serial') quickWireSerial({ nodeId: n.id });
+                                        else if (wireMenuKind.value === 'parallel') quickWireParallel({ nodeId: n.id });
+                                        else quickWireReviewLoop({ nodeId: n.id });
+                                      }}
+                                    >
+                                      <span class="persona-avatar xs" style={{ background: nsp?.color || '#334155' }}>
+                                        {(n.label || '专').slice(0, 1)}
+                                      </span>
+                                      <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                        {n.label}
+                                      </span>
+                                      <span class="pill pill-soft" style="font-size:10px;">
+                                        连线
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
+                        <div class="quick-wire-section">
+                          <div class="quick-wire-sub">新增角色并立即连线</div>
+                          <div class="add-expert-list" style="max-height:150px;">
+                            {store.specialists.value
+                              .filter((s) => !s.isMetaInterviewer)
+                              .map((sp) => (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  class="add-expert-row"
+                                  onClick={() => {
+                                    if (wireMenuKind.value === 'serial') quickWireSerial({ specialistId: sp.id });
+                                    else if (wireMenuKind.value === 'parallel') quickWireParallel({ specialistId: sp.id });
+                                    else quickWireReviewLoop({ specialistId: sp.id });
+                                  }}
+                                >
+                                  <span class="persona-avatar xs" style={{ background: sp.color }}>
+                                    {(sp.personaName || sp.name).slice(0, 1)}
+                                  </span>
+                                  <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                    + {sp.personaName || sp.name}
+                                  </span>
+                                  <span class="engine-tag">{sp.engine}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <VueFlow
                   nodes={flowNodes.value}
                   edges={flowEdges.value}
@@ -474,9 +975,116 @@ export const WorkflowHubView = defineComponent({
                   onConnect={onConnect}
                   onEdgeClick={onEdgeClick}
                   onNodeDragStop={onNodeDragStop}
-                  onNodeClick={({ node }) => (selectedId.value = node.id)}
+                  onNodeClick={({ node }) => {
+                    selectedId.value = node.id;
+                    selectedEdgeId.value = null;
+                    wireMenuKind.value = null;
+                  }}
+                  onPaneClick={() => {
+                    selectedEdgeId.value = null;
+                    wireMenuKind.value = null;
+                  }}
                 >
                   {{
+                    'edge-guild': (edgeProps: any) => {
+                      const d = edgeProps.data || {};
+                      const [path, labelX, labelY] = getBezierPath({
+                        sourceX: edgeProps.sourceX,
+                        sourceY: edgeProps.sourceY,
+                        sourcePosition: edgeProps.sourcePosition,
+                        targetX: edgeProps.targetX,
+                        targetY: edgeProps.targetY,
+                        targetPosition: edgeProps.targetPosition,
+                      });
+                      const isLoop = Boolean(d.isLoop);
+                      const isStartEdge = Boolean(d.isStartEdge);
+                      const isSelected = Boolean(d.isSelected);
+                      const isFlowing = Boolean(d.isFlowing);
+                      const strokeColor = d.strokeColor || '#94a3b8';
+
+                      return (
+                        <g class={`guild-edge-group ${isFlowing ? 'is-flowing' : ''} ${isSelected ? 'is-selected' : ''}`}>
+                          <BaseEdge
+                            id={edgeProps.id}
+                            path={path}
+                            markerEnd={edgeProps.markerEnd}
+                            interactionWidth={26}
+                            style={{
+                              stroke: strokeColor,
+                              strokeWidth: isSelected ? 3 : isFlowing ? 2.5 : 1.8,
+                              strokeDasharray: isLoop
+                                ? '6 4'
+                                : isFlowing
+                                  ? '7 5'
+                                  : isStartEdge
+                                    ? '4 4'
+                                    : undefined,
+                            }}
+                          />
+                          {isFlowing && (
+                            <circle r="4.5" fill={isLoop ? '#d97706' : '#2563eb'} class="guild-edge-particle">
+                              <animateMotion {...({ dur: '1.25s', repeatCount: 'indefinite', path } as any)} />
+                            </circle>
+                          )}
+                          <EdgeLabelRenderer>
+                            <div
+                              class={`guild-edge-label-wrap nodrag nopan ${isSelected ? 'selected' : ''}`}
+                              style={{
+                                transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectedEdgeId.value = edgeProps.id;
+                              }}
+                            >
+                              {isSelected ? (
+                                <div class="guild-edge-pill-actions">
+                                  {!isStartEdge && (
+                                    <button
+                                      type="button"
+                                      class={`guild-edge-mini-btn ${isLoop ? 'warn' : ''}`}
+                                      title="切换顺流 / 评审打回返工"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleEdgeKindById(edgeProps.id);
+                                      }}
+                                    >
+                                      {isLoop ? '↩ 打回' : '→ 顺流'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    class="guild-edge-mini-btn danger"
+                                    title="删除此连线"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      removeEdge(edgeProps.id);
+                                    }}
+                                  >
+                                    ✕ 删除
+                                  </button>
+                                </div>
+                              ) : (
+                                <div class={`guild-edge-chip ${isLoop ? 'loop' : ''} ${isFlowing ? 'flowing' : ''}`}>
+                                  {d.label && <span class="guild-edge-chip-text">{d.label}</span>}
+                                  <button
+                                    type="button"
+                                    class="guild-edge-quick-del"
+                                    title="点击删除连线"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      removeEdge(edgeProps.id);
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </EdgeLabelRenderer>
+                        </g>
+                      );
+                    },
                     'node-start': ({ data }: { data: any }) => (
                       <div class={`start-input-node ${data.selected ? 'selected' : ''}`}>
                         <div class="start-node-head">
@@ -498,7 +1106,7 @@ export const WorkflowHubView = defineComponent({
                             ? data.requirement.trim().slice(0, 76)
                             : '点击此处在右侧输入本次任务需求（支持短句或长篇 PRD）…'}
                         </div>
-                        <div class="start-node-repo">{data.targetRepo || '未指定目录'}</div>
+                        <div class="start-node-repo">{data.targetRepo || '未指定工作区'}</div>
                         <Handle type="source" position={Position.Right} />
                       </div>
                     ),
@@ -506,7 +1114,18 @@ export const WorkflowHubView = defineComponent({
                       const cfg = data.config as DagNodeConfig;
                       const sp = data.specialist;
                       const rn = data.runNode as NodeRunRecord | undefined;
+                      const isWorking = rn?.status === 'running';
                       const statusCls = rn?.status ? `status-${rn.status}` : '';
+                      const streamBuf =
+                        isWorking && run ? store.nodeStreamMap[`${run.id}:${cfg.id}`] : null;
+                      const liveText = (streamBuf?.response || streamBuf?.thinking || '').trim();
+                      const liveTail = liveText.length > 140 ? `…${liveText.slice(-140)}` : liveText;
+                      const liveStage = streamBuf?.response
+                        ? '✍ 实时输出'
+                        : streamBuf?.thinking
+                          ? '🧠 思考推演'
+                          : '⏳ 引擎启动中';
+
                       return (
                         <div
                           class={`expert-node ${data.selected ? 'selected' : ''} ${cfg.enabled ? '' : 'disabled'} ${statusCls}`}
@@ -516,7 +1135,14 @@ export const WorkflowHubView = defineComponent({
                           <div class="expert-node-body">
                             <div class="expert-node-head">
                               <span class="expert-node-title">{cfg.label}</span>
-                              {cfg.requireApproval && <span class="pill pill-checkpoint">⚑ 把关</span>}
+                              {isWorking ? (
+                                <span class="node-working-badge">
+                                  <span class="live-pulse-dot" />
+                                  工作中
+                                </span>
+                              ) : (
+                                cfg.requireApproval && <span class="pill pill-checkpoint">⚑ 把关</span>
+                              )}
                             </div>
                             <div class="expert-node-meta">
                               <span class="expert-node-role">
@@ -524,13 +1150,38 @@ export const WorkflowHubView = defineComponent({
                               </span>
                               <span class="engine-tag">{sp?.engine || 'antigravity'}</span>
                             </div>
+
+                            {isWorking && (
+                              <div class="expert-node-stream">
+                                <div class="expert-node-stream-head">
+                                  <span>{liveStage}</span>
+                                  <span class="tabular">
+                                    {rn?.startedAt
+                                      ? `${Math.max(0, Math.floor((nowTick.value - Date.parse(rn.startedAt)) / 1000))}s`
+                                      : '0s'}
+                                  </span>
+                                </div>
+                                <div class="expert-node-stream-body">
+                                  {liveTail || '正在连接本地引擎并读取上下文…'}
+                                  <span class="stream-cursor">▍</span>
+                                </div>
+                              </div>
+                            )}
+
                             <div class="expert-node-footer">
-                              <span>
+                              <span style="display:inline-flex;align-items:center;gap:5px;">
+                                {isWorking && <span class="live-pulse-dot sm" />}
                                 {rn?.status ? STATUS_LABEL[rn.status] || rn.status : '就绪'}
                                 {rn?.humanEdited ? ' · ✎已调优' : ''}
                               </span>
-                              <span>
-                                {rn?.durationMs ? `${(rn.durationMs / 1000).toFixed(1)}s` : cfg.optional ? '可选' : '必经'}
+                              <span class="tabular">
+                                {isWorking && rn?.startedAt
+                                  ? `${Math.max(0, Math.floor((nowTick.value - Date.parse(rn.startedAt)) / 1000))}s`
+                                  : rn?.durationMs
+                                    ? `${(rn.durationMs / 1000).toFixed(1)}s`
+                                    : cfg.optional
+                                      ? '可选'
+                                      : '必经'}
                               </span>
                             </div>
                           </div>
@@ -546,9 +1197,53 @@ export const WorkflowHubView = defineComponent({
                     ),
                   }}
                 </VueFlow>
-                <div class="canvas-edge-hint">
-                  提示：拖拽圆点连线；点击任意连线可在「顺序实线」与「↩ 专家打回返工虚线」间切换
-                </div>
+                {selectedEdge.value ? (
+                  <div class="canvas-edge-hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #cbd5e1;color:var(--text-primary);padding:7px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(15,23,42,0.08);">
+                    <strong style="font-size:12px;">
+                      🔗{' '}
+                      {selectedEdge.value.source === START_NODE_ID
+                        ? '📌 需求输入起点'
+                        : wf.nodes.find((n) => n.id === selectedEdge.value!.source)?.label ||
+                          selectedEdge.value.source}
+                      {selectedEdge.value.kind === 'loop_on_fail' ? ' ⇢ ' : ' → '}
+                      {wf.nodes.find((n) => n.id === selectedEdge.value!.target)?.label || selectedEdge.value.target}
+                    </strong>
+                    {selectedEdge.value.source !== START_NODE_ID && (
+                      <button
+                        class={`btn btn-sm ${selectedEdge.value.kind === 'loop_on_fail' ? 'btn-warning' : ''}`}
+                        onClick={toggleSelectedEdgeKind}
+                      >
+                        {selectedEdge.value.kind === 'loop_on_fail' ? '↩ 打回返工线（点切顺流）' : '→ 顺序流转线（点切打回）'}
+                      </button>
+                    )}
+                    {selectedEdge.value.kind === 'loop_on_fail' && (
+                      <input
+                        class="input"
+                        style="width:210px;padding:3px 7px;font-size:11.5px;"
+                        value={selectedEdge.value.condition || ''}
+                        placeholder="打回触发条件（如：架构错误打回 A）"
+                        onInput={(e) => (selectedEdge.value!.condition = (e.target as HTMLInputElement).value)}
+                        onBlur={() => persistWorkflow(false)}
+                      />
+                    )}
+                    <button
+                      class="btn btn-sm btn-danger"
+                      onClick={() => removeEdge(selectedEdge.value!.id)}
+                    >
+                      🗑 删除连线
+                    </button>
+                    <button
+                      class="btn btn-sm"
+                      onClick={() => (selectedEdgeId.value = null)}
+                    >
+                      完成
+                    </button>
+                  </div>
+                ) : (
+                  <div class="canvas-edge-hint">
+                    提示：新增角色默认不自动连线；点击角色可用上方快捷栏一键「串联 / 并联 / 评审闭环」，点击任意连线可直接「✕ 删除」或切打回
+                  </div>
+                )}
               </div>
             )}
 
@@ -566,6 +1261,54 @@ export const WorkflowHubView = defineComponent({
                 onRerun-from-node={(nid) => launchRun('live', 'from_node', nid)}
                 onToggle-fullscreen={() => (artifactFullscreen.value = !artifactFullscreen.value)}
               />
+            ) : isDirectRoleMode.value ? (
+              <aside class="artifact-review-panel">
+                <div class="arp-header">
+                  <div>
+                    <strong style="font-size:14.5px;">🎯 直达角色模式（免任务需求发起台）</strong>
+                    <div style="font-size:11.5px;color:var(--text-muted);">
+                      当前流程无需填写固定需求发起台，直接由首节点角色按其职责与工作目录执行
+                    </div>
+                  </div>
+                </div>
+                <div class="arp-body" style="display:flex;flex-direction:column;gap:14px;">
+                  {wf.nodes.length === 0 ? (
+                    <div class="empty-card">
+                      请先点击顶栏「+ 添加专家」或「⚡ 并行评估组」添加角色节点。
+                    </div>
+                  ) : (
+                    <>
+                      <label class="field-mini">
+                        <span>可选补充说明（留空则直接按首节点角色职责运行）</span>
+                        <textarea
+                          class="textarea"
+                          rows={4}
+                          value={requirement.value}
+                          placeholder="留空即可直接启动；如需临时附带一句上下文也可在此输入…"
+                          onInput={(e) => (requirement.value = (e.target as HTMLTextAreaElement).value)}
+                        />
+                      </label>
+                      <div class="field-mini">
+                        <span>全局兜底工作目录（选填，节点默认优先继承上游/角色默认目录）</span>
+                        <DirectoryPicker
+                          modelValue={targetRepo.value}
+                          onUpdate:modelValue={(v) => (targetRepo.value = v)}
+                        />
+                      </div>
+                      <div style="display:flex;justify-content:flex-end;">
+                        <button
+                          class="btn btn-primary"
+                          style="padding:9px 20px;font-size:13.5px;"
+                          disabled={runningBusy.value || Boolean(isRunActive)}
+                          onClick={() => launchRun('live')}
+                        >
+                          {runningBusy.value ? '启动中…' : '▶ 直接启动执行'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </aside>
             ) : (
               <aside class="artifact-review-panel">
                 <div class="arp-header">
@@ -597,7 +1340,7 @@ export const WorkflowHubView = defineComponent({
                   </label>
 
                   <div class="field-mini">
-                    <span>目标代码仓库 / 工作区路径</span>
+                    <span>工作区</span>
                     <DirectoryPicker
                       modelValue={targetRepo.value}
                       onUpdate:modelValue={(v) => (targetRepo.value = v)}
@@ -621,6 +1364,81 @@ export const WorkflowHubView = defineComponent({
               </aside>
             )}
           </div>
+
+          {/* Parallel Evaluation Group Wizard Modal */}
+          {parallelModalOpen.value && (
+            <div
+              class="modal-backdrop"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) parallelModalOpen.value = false;
+              }}
+            >
+              <div class="modal-card" style="max-width:560px;">
+                <div class="drawer-header">
+                  <div>
+                    <div class="drawer-title">⚡ 一键插入「多角色并行 + 汇总评估」拓扑</div>
+                    <div class="drawer-sub">
+                      所选并行角色将同时独立执行同一任务（盲态隔离互不干扰），完成后统一交给评估角色对比总结
+                    </div>
+                  </div>
+                  <button class="btn btn-sm" onClick={() => (parallelModalOpen.value = false)}>
+                    取消
+                  </button>
+                </div>
+                <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
+                  <div>
+                    <div class="section-label">1. 勾选并行执行的角色（至少 2 位，如 A / B / C）</div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                      {store.specialists.value
+                        .filter((s) => !s.isMetaInterviewer)
+                        .map((sp) => {
+                          const checked = parallelWorkerIds.value.includes(sp.id);
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              class={`btn btn-sm ${checked ? 'btn-primary' : ''}`}
+                              onClick={() => toggleParallelWorker(sp.id)}
+                            >
+                              {checked ? '✓ ' : '+ '}
+                              {sp.personaName || sp.name} ({sp.engine})
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                  <label class="field-mini">
+                    <span>2. 选择汇总评估角色（如 D，自动开启多方案对比评估模式）</span>
+                    <select
+                      class="select"
+                      value={parallelEvalId.value}
+                      onChange={(e) => (parallelEvalId.value = (e.target as HTMLSelectElement).value)}
+                    >
+                      {store.specialists.value
+                        .filter((s) => !s.isMetaInterviewer)
+                        .map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.personaName || sp.name} ({sp.engine})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                <div class="modal-footer">
+                  <button class="btn" onClick={() => (parallelModalOpen.value = false)}>
+                    取消
+                  </button>
+                  <button
+                    class="btn btn-primary"
+                    disabled={parallelWorkerIds.value.length < 2 || !parallelEvalId.value}
+                    onClick={insertParallelEvalGroup}
+                  >
+                    ⚡ 一键生成并自动排布
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       );
     };

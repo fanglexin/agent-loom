@@ -2,12 +2,17 @@ import { defineComponent, onMounted, ref } from 'vue';
 import { Button, Input } from 'ant-design-vue';
 import { fsApi } from '../../api/scheduleApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import {
+  cancelDirectoryPickerBridge,
+  isTauriRuntime,
+  pickDirectoryNativeBridge,
+} from '../../utils/nativeBridge';
 
 export const DirectoryPicker = defineComponent({
   name: 'DirectoryPicker',
   props: {
     modelValue: { type: String, default: '' },
-    placeholder: { type: String, default: '输入或选择本地代码仓库 / 工作区目录' },
+    placeholder: { type: String, default: '可选：输入或选择工作区路径' },
     compact: { type: Boolean, default: false },
   },
   emits: ['update:modelValue'],
@@ -15,6 +20,7 @@ export const DirectoryPicker = defineComponent({
     const store = useGuildStore();
     const picking = ref(false);
     const recentDirs = ref<string[]>([]);
+    const inTauri = isTauriRuntime();
 
     async function loadRecent() {
       try {
@@ -29,20 +35,17 @@ export const DirectoryPicker = defineComponent({
     });
 
     async function handlePickerClick() {
-      // Allow clicking again while waiting to immediately cancel the pending OS dialog
-      if (picking.value) {
+      // In plain browser mode, clicking again while waiting cancels the pending OS dialog
+      if (picking.value && !inTauri) {
         picking.value = false;
-        try {
-          await fsApi.cancelPickDirectory();
-        } catch {
-          // ignore
-        }
+        await cancelDirectoryPickerBridge();
         return;
       }
+      if (picking.value) return;
 
       picking.value = true;
       try {
-        const res = await fsApi.pickDirectoryNative(props.modelValue || undefined);
+        const res = await pickDirectoryNativeBridge(props.modelValue || undefined);
         if (!res.cancelled && res.path) {
           emit('update:modelValue', res.path);
           void loadRecent();
@@ -70,12 +73,30 @@ export const DirectoryPicker = defineComponent({
           />
           <Button
             size="small"
-            type={picking.value ? 'dashed' : 'default'}
-            title={picking.value ? '点击取消当前系统选择弹窗' : '调用系统原生文件夹选择弹窗'}
+            type={picking.value && !inTauri ? 'dashed' : 'default'}
+            loading={picking.value && inTauri}
+            title={
+              inTauri
+                ? '使用系统原生资源管理器选择目录（Tauri）'
+                : picking.value
+                  ? '点击取消当前系统选择弹窗'
+                  : '调用系统原生文件夹选择弹窗'
+            }
             onClick={handlePickerClick}
           >
-            {picking.value ? '✕ 取消选择' : '📁 选择目录'}
+            {picking.value && !inTauri ? '✕ 取消选择' : '📁 选择目录'}
           </Button>
+          {Boolean(props.modelValue) && (
+            <Button
+              size="small"
+              type="text"
+              danger
+              title="一键清除已选工作区路径"
+              onClick={() => emit('update:modelValue', '')}
+            >
+              {props.compact ? '清除' : '✕ 清除'}
+            </Button>
+          )}
         </div>
 
         {!props.compact && recentDirs.value.length > 0 && (

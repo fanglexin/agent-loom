@@ -115,7 +115,7 @@ export const LearningView = defineComponent({
       <div class="learning-page">
         <div class="page-header-bar">
           <div>
-            <h2 class="page-h2">自主进化库（三段式受控演进）</h2>
+            <h2 class="page-h2">史馆实录（三段式受控演进）</h2>
             <p class="page-sub">
               所有纠偏严格遵守「先提醒总结优化 → 存入待决定草案（绝不私自注入）→ 由你显式决定是否注入 L1 或晋升 L3 硬门禁」
             </p>

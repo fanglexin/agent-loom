@@ -16,39 +16,39 @@ import type { IGuildRepository } from './repository.js';
  */
 const DEFAULT_PERSONA_DECORATIONS: Record<string, { personaName: string; specialtyTags: string[] }> = {
   'chief-interviewer': {
-    personaName: '严衡 · 主考官',
+    personaName: '严衡 · 吏部考功郎',
     specialtyTags: ['大厂 P7/P8 陷阱题', '毒舌客观初评', '只建议不越权'],
   },
   researcher: {
-    personaName: '林砚 · 调研官',
+    personaName: '林砚 · 翰林待诏',
     specialtyTags: ['百万级大厂标杆', '竞品深度对比', '架构取舍'],
   },
   architect: {
-    personaName: '沈策 · 架构师',
+    personaName: '沈策 · 中书舍人',
     specialtyTags: ['规格与契约建模', '状态机边界', '解耦分层'],
   },
   'codex-redteam': {
-    personaName: '陆锋 · 红队主审',
-    specialtyTags: ['只读红队挑刺', '并发与越权审计', '边界击穿'],
+    personaName: '陆锋 · 门下给事中',
+    specialtyTags: ['只读封驳挑刺', '并发与越权审计', '边界击穿'],
   },
   'domain-security': {
-    personaName: '程默 · 核心安全',
+    personaName: '程默 · 兵部司马',
     specialtyTags: ['领域逻辑实现', '数据一致性', '零漏洞防线'],
   },
   'ui-craft': {
-    personaName: '苏白 · 交互工艺',
+    personaName: '苏白 · 将作少监',
     specialtyTags: ['Emil 动效美学', '信息层级', '极值状态打磨'],
   },
   'qa-craft-auditor': {
-    personaName: '周检 · 体验评审',
+    personaName: '周检 · 监察御史',
     specialtyTags: ['真实浏览器实测', '200 分体验验收', 'L3 硬门禁扫描'],
   },
   'ocr-auditor': {
-    personaName: '季审 · 增量审计',
+    personaName: '季审 · 殿中侍御史',
     specialtyTags: ['Diff 回归审计', '异构模型复核', '降级容错'],
   },
   reflector: {
-    personaName: '顾思 · 进化反思',
+    personaName: '顾思 · 史馆修撰',
     specialtyTags: ['复发模式提炼', '三门槛经验沉淀', '硬门禁晋升'],
   },
 };

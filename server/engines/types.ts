@@ -1,5 +1,6 @@
 import type {
   DeviceEngineConfig,
+  EngineAdapterKind,
   EngineType,
   SandboxMode,
   TokenUsage,
@@ -8,6 +9,7 @@ import type {
 
 export interface EngineExecutionRequest {
   engine: EngineType;
+  adapterKind?: EngineAdapterKind;
   model: string;
   effort: 'low' | 'medium' | 'high';
   sandbox: SandboxMode;
@@ -15,6 +17,9 @@ export interface EngineExecutionRequest {
   cwd: string;
   timeoutMs?: number;
   binaryOverride?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  customArgs?: string;
   signal?: AbortSignal;
 }
 
