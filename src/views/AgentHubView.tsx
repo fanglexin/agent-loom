@@ -822,7 +822,7 @@ export const AgentHubView = defineComponent({
                 </span>
               </div>
               <span style="font-size:11.5px;color:var(--text-muted);">
-                支持自动扫描 AGY / Codex / Claude Code / Gemini CLI / OCR / Ollama / LM Studio
+                支持自动扫描 AGY / Codex / Claude Code / Gemini CLI / Pi / OCR / Ollama / LM Studio
               </span>
             </div>
 

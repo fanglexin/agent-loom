@@ -16,6 +16,7 @@ const VALID_ADAPTER_KINDS: EngineAdapterKind[] = [
   'openai-compatible',
   'claude-code',
   'gemini-cli',
+  'pi-cli',
   'custom-cli',
 ];
 
@@ -249,7 +250,7 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
     }
     const adapterKind: EngineAdapterKind =
       existing.adapterKind ||
-      (['antigravity', 'codex', 'ocr', 'deterministic', 'claude-code', 'gemini-cli', 'custom-cli'].includes(
+      (['antigravity', 'codex', 'ocr', 'deterministic', 'claude-code', 'gemini-cli', 'pi-cli', 'custom-cli'].includes(
         existing.engine,
       )
         ? (existing.engine as EngineAdapterKind)
