@@ -13,6 +13,7 @@ import { discoverModelsForEngine } from './modelDiscovery.js';
 import { ClaudeCodeAdapter, CustomCliAdapter, GeminiCliAdapter } from './localCliAdapters.js';
 import { DeterministicAdapter, OcrAdapter } from './ocrAdapter.js';
 import { OpenAiCompatibleAdapter } from './openAiCompatibleAdapter.js';
+import { PiAdapter } from './piAdapter.js';
 import { spawnManagedProcess, whichBin } from './processRunner.js';
 import type {
   EngineExecutionRequest,
@@ -32,6 +33,7 @@ export function adapterSupportsWorkspaceWrite(kind?: EngineAdapterKind): boolean
     kind === 'codex' ||
     kind === 'claude-code' ||
     kind === 'gemini-cli' ||
+    kind === 'pi-cli' ||
     kind === 'custom-cli'
   );
 }
@@ -76,6 +78,7 @@ export class EngineRegistry {
       new OpenAiCompatibleAdapter(),
       new ClaudeCodeAdapter(),
       new GeminiCliAdapter(),
+      new PiAdapter(),
       new CustomCliAdapter(),
     ];
     for (const adapter of defaults) {

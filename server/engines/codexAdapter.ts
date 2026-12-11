@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { DeviceEngineConfig, TokenUsage, TraceEvent } from '../../shared/types.js';
-import { spawnManagedProcess, whichBin } from './processRunner.js';
+import { compareVersionsDesc, spawnManagedProcess, whichBin } from './processRunner.js';
 import { splitThinkingAndAnswer } from './thinkingParser.js';
 import type {
   EngineExecutionRequest,
@@ -10,11 +12,72 @@ import type {
   IEngineAdapter,
 } from './types.js';
 
+const MAC_APP_NAMES = ['ChatGPT.app', 'Codex.app'];
+const VSCODE_EXTENSION_ROOTS = ['.vscode', '.vscode-insiders', '.cursor', '.windsurf'];
+
+/**
+ * Locates codex binaries shipped inside macOS app bundles and IDE extensions.
+ * The official Codex desktop app does not add `codex` to PATH, so `which codex` alone misses it.
+ */
+export function collectCodexMacCandidates(
+  home: string = os.homedir(),
+  opts: { appRoots?: string[] } = {},
+): string[] {
+  const appRoots = opts.appRoots ?? ['/Applications', path.join(home, 'Applications')];
+  const candidates: string[] = [];
+
+  for (const root of appRoots) {
+    for (const appName of MAC_APP_NAMES) {
+      candidates.push(path.join(root, appName, 'Contents', 'Resources', 'codex-cli', 'bin', 'codex'));
+    }
+  }
+
+  candidates.push(
+    path.join(home, '.codex', 'plugins', '.plugin-appserver', 'codex-cli', 'bin', 'codex'),
+  );
+
+  for (const extRootName of VSCODE_EXTENSION_ROOTS) {
+    const extensionsDir = path.join(home, extRootName, 'extensions');
+    let extensions: string[] = [];
+    try {
+      extensions = fs.readdirSync(extensionsDir).filter((entry) => entry.startsWith('openai.chatgpt-'));
+    } catch {
+      continue;
+    }
+    extensions.sort(compareVersionsDesc);
+    for (const extension of extensions) {
+      const binRoot = path.join(extensionsDir, extension, 'bin');
+      let platforms: string[] = [];
+      try {
+        platforms = fs.readdirSync(binRoot);
+      } catch {
+        continue;
+      }
+      for (const platform of platforms) {
+        candidates.push(path.join(binRoot, platform, 'codex'));
+      }
+    }
+  }
+
+  return candidates.filter((candidate) => {
+    try {
+      return fs.existsSync(candidate);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export class CodexAdapter implements IEngineAdapter {
   readonly engine = 'codex' as const;
   readonly displayName = 'OpenAI Codex';
   readonly supportsStreaming = true;
   private cachedBin: string | null | undefined = undefined;
+
+  private async isRunnable(bin: string): Promise<boolean> {
+    const check = await spawnManagedProcess(bin, ['--version'], { timeoutMs: 6000 });
+    return check.exitCode === 0;
+  }
 
   async resolveBinary(override?: string): Promise<string | null> {
     if (override && fs.existsSync(override)) return override;
@@ -46,13 +109,21 @@ export class CodexAdapter implements IEngineAdapter {
     }
 
     const pathBin = await whichBin('codex');
-    if (pathBin) {
-      const check = await spawnManagedProcess(pathBin, ['--version'], { timeoutMs: 6000 });
-      if (check.exitCode === 0) {
-        this.cachedBin = pathBin;
-        return this.cachedBin;
+    if (pathBin && (await this.isRunnable(pathBin))) {
+      this.cachedBin = pathBin;
+      return this.cachedBin;
+    }
+
+    // macOS: codex may only exist inside ChatGPT.app / Codex.app bundles or IDE extensions
+    if (process.platform === 'darwin') {
+      for (const candidate of collectCodexMacCandidates()) {
+        if (await this.isRunnable(candidate)) {
+          this.cachedBin = candidate;
+          return this.cachedBin;
+        }
       }
     }
+
     this.cachedBin = null;
     return null;
   }

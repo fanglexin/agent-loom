@@ -5,34 +5,81 @@ import path from 'node:path';
 
 let cachedEnhancedPath: string | null = null;
 
+/** Descending semantic-ish version sort; tolerates "v22.22.1" and "26.1209.21055-darwin-arm64". */
+export function compareVersionsDesc(a: string, b: string): number {
+  const parse = (v: string) => v.replace(/^v/, '').split(/[.-]/).map((part) => Number(part) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pb[i] || 0) - (pa[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+/**
+ * Resolves the nvm bin directory for the default alias, falling back to the newest installed version.
+ * Packaged apps launched from Finder do not inherit the shell's nvm PATH entry.
+ */
+export function resolveNvmDefaultBinDir(home: string): string | null {
+  const versionsDir = path.join(home, '.nvm', 'versions', 'node');
+  const candidates: string[] = [];
+  try {
+    const alias = fs.readFileSync(path.join(home, '.nvm', 'alias', 'default'), 'utf-8').trim();
+    if (alias) {
+      candidates.push(path.join(versionsDir, alias.startsWith('v') ? alias : `v${alias}`, 'bin'));
+    }
+  } catch {
+    // no default alias
+  }
+  let installed: string[] = [];
+  try {
+    installed = fs.readdirSync(versionsDir).filter((dir) => /^v\d+\.\d+\.\d+/.test(dir));
+  } catch {
+    // nvm not installed
+  }
+  installed.sort(compareVersionsDesc);
+  for (const version of installed) {
+    candidates.push(path.join(versionsDir, version, 'bin'));
+  }
+  return candidates.find((dir) => fs.existsSync(dir)) ?? null;
+}
+
+/** Extra PATH directories that GUI-launched packaged apps need in order to find installed CLIs. */
+export function buildExtraPathDirs(home: string, platform: NodeJS.Platform = process.platform): string[] {
+  if (platform === 'win32') {
+    return [
+      path.join(home, 'AppData', 'Roaming', 'npm'),
+      path.join(home, 'AppData', 'Local', 'Programs'),
+      path.join(home, '.local', 'bin'),
+      path.join(home, '.cargo', 'bin'),
+    ];
+  }
+  const dirs = [
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.cargo', 'bin'),
+    path.join(home, '.local', 'share', 'mise', 'shims'),
+  ];
+  const nvmBin = resolveNvmDefaultBinDir(home);
+  if (nvmBin) dirs.push(nvmBin);
+  return dirs;
+}
+
 /**
  * Ensures GUI-launched packaged apps (especially macOS .app from Finder/Dock)
- * can discover CLIs installed via Homebrew, nvm, volta, npm global, ~/.local/bin, etc.
+ * can discover CLIs installed via Homebrew, nvm, mise, volta, npm global, ~/.local/bin, etc.
  */
 export function getEnhancedEnv(): NodeJS.ProcessEnv {
   if (!cachedEnhancedPath) {
     const sep = process.platform === 'win32' ? ';' : ':';
     const current = (process.env.PATH || process.env.Path || '').split(sep).filter(Boolean);
-    const home = os.homedir();
-    const extras =
-      process.platform === 'win32'
-        ? [
-            path.join(home, 'AppData', 'Roaming', 'npm'),
-            path.join(home, 'AppData', 'Local', 'Programs'),
-            path.join(home, '.local', 'bin'),
-            path.join(home, '.cargo', 'bin'),
-          ]
-        : [
-            '/opt/homebrew/bin',
-            '/opt/homebrew/sbin',
-            '/usr/local/bin',
-            path.join(home, '.local', 'bin'),
-            path.join(home, '.npm-global', 'bin'),
-            path.join(home, '.volta', 'bin'),
-            path.join(home, '.cargo', 'bin'),
-          ];
     const merged = [...current];
-    for (const dir of extras) {
+    for (const dir of buildExtraPathDirs(os.homedir())) {
       if (dir && !merged.includes(dir) && fs.existsSync(dir)) {
         merged.push(dir);
       }

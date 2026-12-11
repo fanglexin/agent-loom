@@ -10,6 +10,7 @@ export type EngineAdapterKind =
   | 'openai-compatible'
   | 'claude-code'
   | 'gemini-cli'
+  | 'pi-cli'
   | 'custom-cli';
 
 export type HireStatus = 'candidate' | 'probation' | 'hired' | 'rejected';

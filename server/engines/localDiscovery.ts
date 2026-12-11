@@ -50,20 +50,22 @@ export async function discoverLocalTools(
 
   const codexAdapter = new CodexAdapter();
 
-  const [agyBin, codexBin, claudeBin, geminiBin, ocrBin, ollamaData, lmStudioData] = await Promise.all([
+  const [agyBin, codexBin, claudeBin, geminiBin, piBin, ocrBin, ollamaData, lmStudioData] = await Promise.all([
     whichBin('agy'),
     codexAdapter.resolveBinary(),
     whichBin('claude'),
     whichBin('gemini'),
+    whichBin('pi'),
     whichBin('ocr'),
     fetchJsonWithTimeout('http://127.0.0.1:11434/api/tags', 900),
     fetchJsonWithTimeout('http://127.0.0.1:1234/v1/models', 900),
   ]);
 
-  const [codexVer, claudeVer, geminiVer, ocrVer] = await Promise.all([
+  const [codexVer, claudeVer, geminiVer, piVer, ocrVer] = await Promise.all([
     codexBin ? probeCliVersion(codexBin, '--version') : Promise.resolve(null),
     claudeBin ? probeCliVersion(claudeBin, '--version') : Promise.resolve(null),
     geminiBin ? probeCliVersion(geminiBin, '--version') : Promise.resolve(null),
+    piBin ? probeCliVersion(piBin, '--version') : Promise.resolve(null),
     ocrBin ? probeCliVersion(ocrBin, 'version') : Promise.resolve(null),
   ]);
 
@@ -149,7 +151,33 @@ export async function discoverLocalTools(
     onboarded: configuredIds.has('gemini-cli'),
   });
 
-  // 5. Open Code Review (OCR)
+  // 5. Pi Coding Agent CLI
+  const piHasAuth =
+    Boolean(
+      process.env.ANTHROPIC_API_KEY ||
+        process.env.OPENAI_API_KEY ||
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_API_KEY,
+    ) || hasAnyPath([path.join(home, '.pi', 'agent', 'auth.json')]);
+  items.push({
+    id: 'discover-pi',
+    engineId: 'pi-cli',
+    adapterKind: 'pi-cli',
+    displayName: 'Pi Coding Agent CLI',
+    category: 'cli',
+    status: !piBin ? 'not_installed' : piHasAuth ? 'ready' : 'needs_auth',
+    binary: piBin,
+    version: piVer,
+    authHint: !piBin
+      ? '支持通过 npm i -g @earendil-works/pi-coding-agent 安装'
+      : piHasAuth
+        ? undefined
+        : '已找到 pi，但未检测到登录态（~/.pi/agent/auth.json）',
+    setupCommand: 'pi auth login',
+    onboarded: configuredIds.has('pi-cli') && Boolean(piBin),
+  });
+
+  // 6. Open Code Review (OCR)
   items.push({
     id: 'discover-ocr',
     engineId: 'ocr',
@@ -163,7 +191,7 @@ export async function discoverLocalTools(
     onboarded: configuredIds.has('ocr') && Boolean(ocrBin),
   });
 
-  // 6. Ollama (local HTTP runtime on 11434)
+  // 7. Ollama (local HTTP runtime on 11434)
   const ollamaModels: string[] = Array.isArray(ollamaData?.models)
     ? ollamaData.models.map((m: any) => String(m.name || m.model || '')).filter(Boolean)
     : [];
@@ -188,7 +216,7 @@ export async function discoverLocalTools(
     onboarded: configuredIds.has('ollama-local') || configuredByBaseUrl.has(ollamaBase),
   });
 
-  // 7. LM Studio (local HTTP runtime on 1234)
+  // 8. LM Studio (local HTTP runtime on 1234)
   const lmModels: string[] = Array.isArray(lmStudioData?.data)
     ? lmStudioData.data.map((m: any) => String(m.id || '')).filter(Boolean)
     : [];

@@ -35,6 +35,11 @@ export const ADAPTER_MODEL_PRESETS: Record<EngineAdapterKind, ModelOption[]> = {
     { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
     { value: 'gemini-2.0-flash', label: 'gemini-2.0-flash' },
   ],
+  'pi-cli': [
+    { value: 'default', label: 'default（跟随 Pi 默认）' },
+    { value: 'anthropic/claude-sonnet-5', label: 'anthropic/claude-sonnet-5' },
+    { value: 'anthropic/claude-opus-5', label: 'anthropic/claude-opus-5' },
+  ],
   ocr: [
     { value: 'default', label: 'default（跟随 OCR 默认）' },
     { value: 'deepseek-chat', label: 'deepseek-chat' },

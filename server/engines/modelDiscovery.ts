@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { DeviceEngineConfig, EngineAdapterKind } from '../../shared/types.js';
 import { fetchOpenAiCompatibleModels } from './openAiCompatibleAdapter.js';
+import { parsePiModelList } from './piAdapter.js';
 import { spawnManagedProcess, whichBin } from './processRunner.js';
 
 interface CachedModels {
@@ -90,6 +91,18 @@ function discoverCodexModels(): string[] {
   return dedupeModels(found);
 }
 
+async function discoverPiModels(binary?: string | null): Promise<string[]> {
+  const bin = binary || (await whichBin('pi'));
+  if (!bin) return [];
+  try {
+    const res = await spawnManagedProcess(bin, ['--list-models'], { timeoutMs: 12000 });
+    if (res.exitCode !== 0) return [];
+    return parsePiModelList(res.stdout);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Discovers live available models for an engine (CLI or OpenAI-compatible API).
  * Results are cached in memory for 5 minutes unless `forceRefresh` is true.
@@ -127,6 +140,8 @@ export async function discoverModelsForEngine(
       let liveModels: string[] = [];
       if (adapterKind === 'antigravity') {
         liveModels = await discoverAntigravityModels(opts?.binary || config.binaryOverride);
+      } else if (adapterKind === 'pi-cli') {
+        liveModels = await discoverPiModels(opts?.binary || config.binaryOverride);
       } else if (adapterKind === 'openai-compatible' && config.baseUrl) {
         if (opts?.forceRefresh || !(config.availableModels && config.availableModels.length > 0)) {
           try {
