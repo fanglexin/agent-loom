@@ -121,6 +121,9 @@ export function registerMemoryRoutes(router: HttpRouter, ctx: AppContext): void 
       rawFeedback: body.rawFeedback,
     });
     if (!updated) throw new AppError('NOT_FOUND', `未找到纠错记录 ${params.id}`, 404);
+    if (body.status === 'dismissed') {
+      ctx.repo.markHarnessErrorDismissedByCorrection(params.id);
+    }
     json(200, updated);
   });
 }

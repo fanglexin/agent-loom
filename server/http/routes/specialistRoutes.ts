@@ -6,7 +6,7 @@ import {
   runHeadToHeadPK,
   runSpecialistInterview,
 } from '../../domains/interviewService.js';
-import { generateRoleDraftWithAgy } from '../../domains/roleGeneratorService.js';
+import { generateRoleDraft } from '../../domains/roleGeneratorService.js';
 import {
   cloneSpecialistVariant,
   directHireSpecialist,
@@ -27,12 +27,13 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
     json(200, ctx.repo.listSpecialists());
   });
 
-  // v3.1: AGY one-sentence quick role generator (engine-agnostic!)
+  // One-sentence quick role generator (uses Primary Agent or optional override engine)
   router.post('/api/specialists/generate', async ({ readJson, json }) => {
     const body = await readJson();
-    const res = await generateRoleDraftWithAgy(ctx.repo, ctx.engines, {
+    const res = await generateRoleDraft(ctx.repo, ctx.engines, {
       idea: String(body.idea || ''),
       dryRun: Boolean(body.dryRun),
+      engine: body.engine ? (String(body.engine) as EngineType) : undefined,
     });
     if (!res.ok) throw new AppError('VALIDATION_ERROR', res.error || '生成角色草案失败', 400);
     json(200, res);
@@ -127,7 +128,7 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
       {
         caseId: body.caseId,
         customPrompt: body.customPrompt,
-        engineA: (body.engineA || 'antigravity') as EngineType,
+        engineA: (body.engineA || 'primary') as EngineType,
         engineB: (body.engineB || 'codex') as EngineType,
         cwd: body.cwd || ctx.repo.paths.projectRoot,
         dryRun: Boolean(body.dryRun),

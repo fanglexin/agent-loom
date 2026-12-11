@@ -1,3 +1,4 @@
+import { Button, Modal, Popconfirm, Segmented, Select } from 'ant-design-vue';
 import { Background } from '@vue-flow/background';
 import { Controls } from '@vue-flow/controls';
 import {
@@ -14,13 +15,15 @@ import {
 } from '@vue-flow/core';
 import dagre from 'dagre';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { DagNodeConfig, DagWorkflow, NodeRunRecord } from '../../shared/types';
+import type { DagNodeConfig, DagWorkflow, NodeRunRecord, WorkflowRunRecord } from '../../shared/types';
 import { workflowsApi } from '../api/workflowsApi';
 import { DirectoryPicker } from '../components/common/DirectoryPicker';
 import { ArtifactReviewPanel } from '../components/workflow/ArtifactReviewPanel';
 import { CheckpointStrip } from '../components/workflow/CheckpointStrip';
 import { WorkflowListView } from '../components/workflow/WorkflowListView';
+import { WorkflowRunHistoryPanel } from '../components/workflow/WorkflowRunHistoryPanel';
 import { useGuildStore } from '../composables/useGuildStore';
+import { confirmAction } from '../utils/confirm';
 
 const START_NODE_ID = '__START__';
 
@@ -46,7 +49,11 @@ export const WorkflowHubView = defineComponent({
     const selectedId = ref<string>(START_NODE_ID);
     const selectedEdgeId = ref<string | null>(null);
     const addPopoverOpen = ref(false);
-    const wireMenuKind = ref<null | 'serial' | 'parallel' | 'review'>(null);
+    const viewMode = ref<'edit' | 'run'>('edit');
+    const wireMenuKind = ref<null | 'serial' | 'parallel' | 'review' | 'start_next'>(null);
+    const inspectedRunId = ref<string | null>(null);
+    const workflowRuns = ref<WorkflowRunRecord[]>([]);
+    const workflowRunsLoading = ref(false);
     const parallelModalOpen = ref(false);
     const parallelWorkerIds = ref<string[]>([]);
     const parallelEvalId = ref('');
@@ -58,12 +65,12 @@ export const WorkflowHubView = defineComponent({
     let tickTimer: ReturnType<typeof setInterval> | null = null;
 
     function handleKeydown(e: KeyboardEvent) {
-      if (!selectedEdgeId.value) return;
+      if (viewMode.value !== 'edit' || !selectedEdgeId.value) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        removeEdge(selectedEdgeId.value);
+        void requestRemoveEdge(selectedEdgeId.value);
       }
     }
 
@@ -104,6 +111,7 @@ export const WorkflowHubView = defineComponent({
         if (draft) {
           requirement.value = draft;
           selectedId.value = START_NODE_ID;
+          viewMode.value = 'run';
           store.pendingRequirementDraft.value = '';
         }
       },
@@ -121,12 +129,114 @@ export const WorkflowHubView = defineComponent({
       { immediate: true },
     );
 
+    watch(
+      () => store.focusRunIdRequest.value,
+      (runId) => {
+        if (runId) {
+          inspectedRunId.value = runId;
+          viewMode.value = 'run';
+          store.focusRunIdRequest.value = '';
+        }
+      },
+      { immediate: true },
+    );
+
+    watch(
+      () => store.workflowViewModeRequest.value,
+      (reqMode) => {
+        if (reqMode === 'edit' || reqMode === 'run') {
+          viewMode.value = reqMode;
+          store.workflowViewModeRequest.value = '';
+        }
+      },
+      { immediate: true },
+    );
+
     const spMap = computed(() => new Map(store.specialists.value.map((s) => [s.id, s])));
 
-    const latestRunForWorkflow = computed(() => {
+    async function loadWorkflowRuns(wfId?: string) {
+      const id = wfId || localWf.value?.id;
+      if (!id) {
+        workflowRuns.value = [];
+        return;
+      }
+      workflowRunsLoading.value = true;
+      try {
+        workflowRuns.value = await workflowsApi.listRuns({
+          workflowId: id,
+          includeDryRun: true,
+          limit: 120,
+        });
+      } catch {
+        // Fallback to runs already in store
+      } finally {
+        workflowRunsLoading.value = false;
+      }
+    }
+
+    watch(
+      () => localWf.value?.id,
+      (wfId, prevId) => {
+        if (wfId !== prevId) {
+          if (!store.focusRunIdRequest.value) inspectedRunId.value = null;
+          wireMenuKind.value = null;
+          selectedEdgeId.value = null;
+          if (!store.workflowViewModeRequest.value && localWf.value) {
+            const hasRuns = store.runs.value.some((r) => r.workflowId === wfId);
+            viewMode.value = localWf.value.nodes.length > 0 && hasRuns ? 'run' : 'edit';
+          }
+          void loadWorkflowRuns(wfId);
+        }
+      },
+      { immediate: true },
+    );
+
+    const mergedWorkflowRuns = computed<WorkflowRunRecord[]>(() => {
       const wfId = localWf.value?.id;
-      if (!wfId) return null;
-      return store.runs.value.find((r) => r.workflowId === wfId) || null;
+      if (!wfId) return [];
+      const byId = new Map<string, WorkflowRunRecord>();
+      for (const r of workflowRuns.value) {
+        if (r.workflowId === wfId) byId.set(r.id, r);
+      }
+      // Prefer store.runs entries because they receive live SSE updates
+      for (const r of store.runs.value) {
+        if (r.workflowId === wfId) byId.set(r.id, r);
+      }
+      return [...byId.values()].sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+    });
+
+    const activeWorkflowRuns = computed<WorkflowRunRecord[]>(() =>
+      mergedWorkflowRuns.value.filter(
+        (r) => r.status === 'running' || r.status === 'waiting_approval' || r.status === 'waiting_input',
+      ),
+    );
+
+    const latestRunForWorkflow = computed(() => mergedWorkflowRuns.value[0] || null);
+
+    const displayedRun = computed<WorkflowRunRecord | null>(() => {
+      if (inspectedRunId.value) {
+        const found = mergedWorkflowRuns.value.find((r) => r.id === inspectedRunId.value);
+        if (found) return found;
+      }
+      return latestRunForWorkflow.value;
+    });
+
+    const isInspectingHistory = computed(() =>
+      Boolean(
+        inspectedRunId.value &&
+          displayedRun.value &&
+          displayedRun.value.id !== latestRunForWorkflow.value?.id,
+      ),
+    );
+
+    const startLinkedTargets = computed<Set<string>>(() => {
+      const wf = localWf.value;
+      if (!wf) return new Set();
+      return new Set(
+        wf.edges
+          .filter((e) => e.source === START_NODE_ID && e.kind !== 'loop_on_fail')
+          .map((e) => e.target),
+      );
     });
 
     // Compute entry/root expert nodes (prefer explicit __START__ edges; fallback to in-degree 0)
@@ -148,7 +258,8 @@ export const WorkflowHubView = defineComponent({
     const flowNodes = computed<Node[]>(() => {
       const wf = localWf.value;
       if (!wf) return [];
-      const run = latestRunForWorkflow.value;
+      const isRunView = viewMode.value === 'run';
+      const run = isRunView ? displayedRun.value : null;
 
       const minX = wf.nodes.length > 0 ? Math.min(...wf.nodes.map((n) => n.position.x)) : 320;
       const avgY =
@@ -160,6 +271,7 @@ export const WorkflowHubView = defineComponent({
         id: n.id,
         type: 'expert',
         position: { x: n.position.x, y: n.position.y },
+        draggable: !isRunView,
         data: {
           config: n,
           specialist: spMap.value.get(n.specialistId),
@@ -179,9 +291,12 @@ export const WorkflowHubView = defineComponent({
         draggable: false,
         data: {
           selected: selectedId.value === START_NODE_ID,
-          requirement: requirement.value,
-          targetRepo: targetRepo.value,
+          requirement: isRunView && run ? run.requirement || '' : requirement.value,
+          targetRepo: isRunView && run ? run.targetRepo || '' : targetRepo.value,
           runStatus: run?.status,
+          linkedCount: startLinkedTargets.value.size,
+          activeRunsCount: activeWorkflowRuns.value.length,
+          isRunView,
         },
       };
 
@@ -191,7 +306,8 @@ export const WorkflowHubView = defineComponent({
     const flowEdges = computed<Edge[]>(() => {
       const wf = localWf.value;
       if (!wf) return [];
-      const run = latestRunForWorkflow.value;
+      const isRunView = viewMode.value === 'run';
+      const run = isRunView ? displayedRun.value : null;
 
       // Only render real explicit edges in wf.edges — newly added roles are NOT auto-linked!
       return wf.edges
@@ -393,6 +509,11 @@ export const WorkflowHubView = defineComponent({
             label: '并行产物',
           });
         }
+        if (!isDirectRoleMode.value && !localWf.value.edges.some((e) => e.source === START_NODE_ID)) {
+          for (const wid of workerNodeIds) {
+            ensureEdge(START_NODE_ID, wid, 'sequence');
+          }
+        }
         selectedId.value = evalNid;
       }
 
@@ -539,22 +660,52 @@ export const WorkflowHubView = defineComponent({
       store.showToast(`↩ 已建立评审闭环：${worker.label} ⇄ ${reviewer.label}`);
     }
 
-    function toggleStartTriggerForSelected() {
-      const node = selectedExpertNode.value;
-      if (!localWf.value || !node) return;
+    function toggleStartEdge(targetId: string) {
+      if (!localWf.value) return;
+      const targetNode = localWf.value.nodes.find((n) => n.id === targetId);
+      if (!targetNode) return;
       const existing = localWf.value.edges.find(
-        (e) => e.source === START_NODE_ID && e.target === node.id && e.kind !== 'loop_on_fail',
+        (e) => e.source === START_NODE_ID && e.target === targetId && e.kind !== 'loop_on_fail',
       );
       if (existing) {
         removeEdge(existing.id);
       } else {
-        ensureEdge(START_NODE_ID, node.id, 'sequence');
+        ensureEdge(START_NODE_ID, targetId, 'sequence');
         void persistWorkflow(false);
-        store.showToast(`📌 已将「${node.label}」连到需求起点`);
+        store.showToast(`📌 已将需求输入连接到「${targetNode.label}」`);
       }
     }
 
+    function quickWireFromStart(target: { nodeId?: string; specialistId?: string }) {
+      if (!localWf.value) return;
+      if (target.nodeId) {
+        toggleStartEdge(target.nodeId);
+        return;
+      }
+      if (target.specialistId) {
+        const minX = localWf.value.nodes.length > 0 ? Math.min(...localWf.value.nodes.map((n) => n.position.x)) : 320;
+        const maxY = localWf.value.nodes.reduce((m, n) => Math.max(m, n.position.y), 20);
+        const targetNode = createNodeForSpecialist(target.specialistId, {
+          x: Math.max(300, minX),
+          y: localWf.value.nodes.length === 0 ? 120 : maxY + 140,
+        });
+        if (!targetNode) return;
+        ensureEdge(START_NODE_ID, targetNode.id, 'sequence');
+        wireMenuKind.value = null;
+        selectedId.value = targetNode.id;
+        void persistWorkflow(false);
+        store.showToast(`📌 已新增并连接：需求输入 → ${targetNode.label}`);
+      }
+    }
+
+    function toggleStartTriggerForSelected() {
+      const node = selectedExpertNode.value;
+      if (!localWf.value || !node) return;
+      toggleStartEdge(node.id);
+    }
+
     function onConnect(conn: Connection) {
+      if (viewMode.value !== 'edit') return;
       if (!localWf.value || !conn.source || !conn.target) return;
       if (conn.target === START_NODE_ID) return;
       if (conn.source === conn.target) return;
@@ -574,7 +725,7 @@ export const WorkflowHubView = defineComponent({
     }
 
     function onEdgeClick(evt: { edge: Edge }) {
-      if (!localWf.value) return;
+      if (viewMode.value !== 'edit' || !localWf.value) return;
       selectedEdgeId.value = evt.edge.id;
     }
 
@@ -597,6 +748,25 @@ export const WorkflowHubView = defineComponent({
       toggleEdgeKindById(selectedEdge.value.id);
     }
 
+    async function requestRemoveEdge(edgeId: string) {
+      if (!localWf.value) return;
+      const edge = localWf.value.edges.find((e) => e.id === edgeId);
+      if (!edge) return;
+      const srcName =
+        edge.source === START_NODE_ID
+          ? '需求输入（起点）'
+          : localWf.value.nodes.find((n) => n.id === edge.source)?.label || edge.source;
+      const tgtName =
+        localWf.value.nodes.find((n) => n.id === edge.target)?.label || edge.target;
+      const ok = await confirmAction({
+        title: '确认删除这条连线吗？',
+        content: `将断开「${srcName}」→「${tgtName}」的流转连线。`,
+        okText: '确认删除',
+      });
+      if (!ok) return;
+      removeEdge(edgeId);
+    }
+
     function removeEdge(edgeId: string) {
       if (!localWf.value) return;
       localWf.value.edges = localWf.value.edges.filter((e) => e.id !== edgeId);
@@ -606,7 +776,7 @@ export const WorkflowHubView = defineComponent({
     }
 
     function onNodeDragStop(evt: { node: Node }) {
-      if (!localWf.value || evt.node.id === START_NODE_ID) return;
+      if (viewMode.value !== 'edit' || !localWf.value || evt.node.id === START_NODE_ID) return;
       const target = localWf.value.nodes.find((n) => n.id === evt.node.id);
       if (target) {
         target.position = { x: Math.round(evt.node.position.x), y: Math.round(evt.node.position.y) };
@@ -629,10 +799,33 @@ export const WorkflowHubView = defineComponent({
     ) {
       if (!localWf.value) return;
       if (executionMode === 'live' && !isDirectRoleMode.value && requirement.value.trim().length < 2) {
+        viewMode.value = 'run';
         selectedId.value = START_NODE_ID;
         store.showToast('请先在右侧「任务需求发起台」填写本次任务需求');
         return;
       }
+
+      // Lightweight write-conflict confirmation when launching concurrent runs on the same working directory
+      const cleanRepo = targetRepo.value.trim();
+      if (executionMode === 'live' && cleanRepo) {
+        const sameDirRunning = activeWorkflowRuns.value.filter(
+          (r) => r.status === 'running' && r.targetRepo.trim().toLowerCase() === cleanRepo.toLowerCase(),
+        );
+        const hasWriteNode = localWf.value.nodes.some(
+          (n) => n.enabled && spMap.value.get(n.specialistId)?.sandbox === 'workspace-write',
+        );
+        if (sameDirRunning.length > 0 && hasWriteNode) {
+          const confirmed = await confirmAction({
+            title: '检测到同目录并发写操作',
+            content: `工作目录「${cleanRepo}」当前已有 ${sameDirRunning.length} 条运行正在执行，且该流程包含写文件权限节点，并发写入同一目录可能产生文件冲突。是否仍要继续并发启动？`,
+            okText: '仍要并发启动',
+            cancelText: '取消',
+            danger: false,
+          });
+          if (!confirmed) return;
+        }
+      }
+
       runningBusy.value = true;
       moreMenuOpen.value = false;
       try {
@@ -644,18 +837,21 @@ export const WorkflowHubView = defineComponent({
             (isDirectRoleMode.value
               ? localWf.value.description?.trim() || '按当前角色职责与工作目录直接执行'
               : '执行流程连线拓扑校验'),
-          targetRepo: targetRepo.value.trim(),
+          targetRepo: cleanRepo,
           mode,
           entryNodeId,
           executionMode,
-          seedFromRunId: mode === 'from_node' ? latestRunForWorkflow.value?.id : undefined,
+          seedFromRunId: mode === 'from_node' ? displayedRun.value?.id : undefined,
         });
-        // Auto-focus first executing node so user watches live artifact output right away
+        // Switch straight into Run Workspace focused on the newly launched run
+        viewMode.value = 'run';
+        inspectedRunId.value = run.id;
         const firstFocus = entryNodeId || rootNodeIds.value[0];
         if (firstFocus) selectedId.value = firstFocus;
+        void loadWorkflowRuns(localWf.value.id);
         store.showToast(
           executionMode === 'live'
-            ? `🚀 流程「${localWf.value.name}」已启动（单节点默认超时 300s），右侧可实时审阅产物`
+            ? `🚀 已启动新运行（${run.id}），左侧队列可同时切换管理多条并发运行`
             : `🧪 已执行拓扑模拟校验（不写入正式永久产物库）`,
         );
         return run;
@@ -666,11 +862,11 @@ export const WorkflowHubView = defineComponent({
       }
     }
 
-    async function abortCurrentRun() {
-      const run = latestRunForWorkflow.value;
-      if (!run) return;
-      await workflowsApi.abortRun(run.id);
-      store.showToast('已发送终止信号');
+    async function abortRunById(runId?: string) {
+      const targetId = runId || displayedRun.value?.id;
+      if (!targetId) return;
+      await workflowsApi.abortRun(targetId);
+      store.showToast(`已向运行 ${targetId} 发送终止信号`);
     }
 
     return () => {
@@ -680,26 +876,63 @@ export const WorkflowHubView = defineComponent({
       }
 
       const wf = localWf.value;
-      const run = latestRunForWorkflow.value;
-      const isRunActive =
-        run && (run.status === 'running' || run.status === 'waiting_approval' || run.status === 'waiting_input');
+      const isRunView = viewMode.value === 'run';
+      const run = displayedRun.value;
+      const isDisplayedRunActive = Boolean(
+        run &&
+          (run.status === 'running' ||
+            run.status === 'waiting_approval' ||
+            run.status === 'waiting_input'),
+      );
+      const activeRunsCount = activeWorkflowRuns.value.length;
 
       return (
         <div class="dag-layout">
-          {/* Permanent Top Checkpoint Strip */}
-          <CheckpointStrip
-            workflow={wf}
-            latestRun={run}
-            specialists={store.specialists.value}
-            onFocus-node={(id) => (selectedId.value = id)}
-          />
+          {/* Top Checkpoint Strip (shown in Run Workspace mode) */}
+          {isRunView && (
+            <CheckpointStrip
+              workflow={wf}
+              latestRun={run}
+              specialists={store.specialists.value}
+              onFocus-node={(id) => (selectedId.value = id)}
+            />
+          )}
 
-          {/* Ultra-Slim Detail Toolbar (No left sidebar, no cramped requirement input!) */}
+          {/* Dual-Mode Detail Toolbar: [🛠 流程编排] vs [🚀 运行工作台] */}
           <div class="dag-toolbar">
             <div class="dag-toolbar-group" style="min-width:0;flex:1;">
-              <button class="btn btn-sm" onClick={() => store.backToWorkflowList()}>
+              <Button size="small" onClick={() => store.backToWorkflowList()}>
                 ← 返回流程列表
-              </button>
+              </Button>
+
+              <Segmented
+                size="small"
+                value={viewMode.value}
+                onUpdate:value={(v: unknown) => {
+                  const next = v as 'edit' | 'run';
+                  viewMode.value = next;
+                  if (next === 'edit') {
+                    artifactFullscreen.value = false;
+                  } else {
+                    wireMenuKind.value = null;
+                    selectedEdgeId.value = null;
+                    void loadWorkflowRuns(wf.id);
+                  }
+                }}
+                options={[
+                  { value: 'edit', label: '🛠 流程编排' },
+                  {
+                    value: 'run',
+                    label:
+                      activeRunsCount > 0
+                        ? `🚀 运行工作台 (${activeRunsCount} 进行中)`
+                        : mergedWorkflowRuns.value.length > 0
+                          ? `🚀 运行工作台 (${mergedWorkflowRuns.value.length})`
+                          : '🚀 运行工作台',
+                  },
+                ]}
+              />
+
               <div style="min-width:0;display:flex;align-items:baseline;gap:8px;overflow:hidden;">
                 <strong style="font-size:13.5px;white-space:nowrap;">{wf.name}</strong>
                 {wf.description && (
@@ -714,91 +947,115 @@ export const WorkflowHubView = defineComponent({
             </div>
 
             <div class="dag-toolbar-group" style="position:relative;">
-              <button
-                class="btn btn-sm"
-                onClick={() => (addPopoverOpen.value = !addPopoverOpen.value)}
-              >
-                + 添加专家
-              </button>
-              {addPopoverOpen.value && (
-                <div class="add-expert-popover">
-                  <div class="section-label" style="display:flex;justify-content:space-between;">
-                    <span>选择专家加入画布</span>
-                    <button
-                      class="btn btn-sm"
-                      style="padding:1px 6px;font-size:10.5px;"
-                      onClick={() => (addPopoverOpen.value = false)}
-                    >
-                      关
-                    </button>
-                  </div>
-                  <div class="add-expert-list">
-                    {store.specialists.value
-                      .filter((s) => !s.isMetaInterviewer)
-                      .map((sp) => (
-                        <button
-                          key={sp.id}
-                          type="button"
-                          class="add-expert-row"
-                          onClick={() => addRoleNode(sp.id)}
+              {!isRunView ? (
+                <>
+                  <Button
+                    size="small"
+                    onClick={() => (addPopoverOpen.value = !addPopoverOpen.value)}
+                  >
+                    + 添加专家
+                  </Button>
+                  {addPopoverOpen.value && (
+                    <div class="add-expert-popover">
+                      <div class="section-label" style="display:flex;justify-content:space-between;">
+                        <span>选择专家加入画布</span>
+                        <Button
+                          size="small"
+                          style="padding:0 6px;font-size:11px;height:20px;"
+                          onClick={() => (addPopoverOpen.value = false)}
                         >
-                          <span class="persona-avatar xs" style={{ background: sp.color }}>
-                            {(sp.personaName || sp.name).slice(0, 1)}
-                          </span>
-                          <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                            {sp.personaName || sp.name}
-                          </span>
-                          <span class="engine-tag">
-                            {sp.engineConfigured === false ? '待配引擎' : sp.engine}
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              )}
+                          关
+                        </Button>
+                      </div>
+                      <div class="add-expert-list">
+                        {store.specialists.value
+                          .filter((s) => !s.isMetaInterviewer)
+                          .map((sp) => (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              class="add-expert-row"
+                              onClick={() => addRoleNode(sp.id)}
+                            >
+                              <span class="persona-avatar xs" style={{ background: sp.color }}>
+                                {(sp.personaName || sp.name).slice(0, 1)}
+                              </span>
+                              <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                {sp.personaName || sp.name}
+                              </span>
+                              <span class="engine-tag">
+                                {sp.engineConfigured === false ? '待配引擎' : store.formatEngineLabel(sp.engine)}
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
 
-              <button class="btn btn-sm" onClick={openParallelWizard} title="一键生成 A/B/C 并行执行 → D 汇总评估">
-                ⚡ 并行评估组
-              </button>
-              <button
-                class={`btn btn-sm ${isDirectRoleMode.value ? 'btn-accent' : ''}`}
-                title="切换是否需要「任务需求发起台」，直达角色模式可直接由首角色启动"
-                onClick={toggleEntryMode}
-              >
-                {isDirectRoleMode.value ? '🎯 直达角色' : '📌 含发起台'}
-              </button>
-              <button class="btn btn-sm" onClick={autoLayout}>
-                自动排布
-              </button>
-              <button class="btn btn-sm" onClick={() => persistWorkflow(true)} disabled={savingWf.value}>
-                {savingWf.value ? '保存中…' : '保存'}
-              </button>
-
-              {isRunActive ? (
-                <button class="btn btn-sm btn-danger" onClick={abortCurrentRun}>
-                  ⏹ 终止运行
-                </button>
-              ) : (
-                <button
-                  class="btn btn-sm btn-primary"
-                  disabled={runningBusy.value}
-                  onClick={() => {
-                    if (!isDirectRoleMode.value && requirement.value.trim().length < 2) {
+                  <Button size="small" onClick={openParallelWizard} title="一键生成 A/B/C 并行执行 → D 汇总评估">
+                    ⚡ 并行评估组
+                  </Button>
+                  <Button
+                    size="small"
+                    type={isDirectRoleMode.value ? 'primary' : 'default'}
+                    ghost={isDirectRoleMode.value}
+                    title="切换是否需要「任务需求发起台」，直达角色模式可直接由首角色启动"
+                    onClick={toggleEntryMode}
+                  >
+                    {isDirectRoleMode.value ? '🎯 直达角色' : '📌 含发起台'}
+                  </Button>
+                  <Button size="small" onClick={autoLayout}>
+                    自动排布
+                  </Button>
+                  <Button size="small" loading={savingWf.value} onClick={() => persistWorkflow(true)}>
+                    保存
+                  </Button>
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={runningBusy.value}
+                    onClick={() => {
+                      viewMode.value = 'run';
                       selectedId.value = START_NODE_ID;
-                      store.showToast('请在右侧「任务需求发起台」输入需求后启动');
-                    } else {
-                      void launchRun('live');
-                    }
-                  }}
-                >
-                  ▶ 启动执行
-                </button>
+                      void loadWorkflowRuns(wf.id);
+                    }}
+                  >
+                    ▶ 去发起运行
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="small"
+                    type="primary"
+                    disabled={runningBusy.value}
+                    onClick={() => {
+                      selectedId.value = START_NODE_ID;
+                      artifactFullscreen.value = false;
+                    }}
+                  >
+                    + 发起新需求
+                  </Button>
+                  {isDisplayedRunActive && run && (
+                    <Popconfirm
+                      title="确认终止当前正在查看的这条运行吗？"
+                      okText="确认终止"
+                      cancelText="取消"
+                      okType="danger"
+                      onConfirm={() => abortRunById(run.id)}
+                    >
+                      <Button size="small" danger>
+                        ⏹ 终止当前运行
+                      </Button>
+                    </Popconfirm>
+                  )}
+                </>
               )}
 
-              {/* Overflow menu housing optional topology dry-run validation & delete */}
-              <button class="btn btn-sm" onClick={() => (moreMenuOpen.value = !moreMenuOpen.value)}>
+              {/* Overflow menu housing optional topology dry-run validation */}
+              <Button size="small" onClick={() => (moreMenuOpen.value = !moreMenuOpen.value)}>
                 ⋯
-              </button>
+              </Button>
               {moreMenuOpen.value && (
                 <div class="more-popover">
                   <button
@@ -821,12 +1078,146 @@ export const WorkflowHubView = defineComponent({
             </div>
           </div>
 
-          {/* Clean 2-Column Split: Left Canvas (~55%) | Right Wide Context Workspace (~45%) */}
-          <div class="dag-main-dual">
+          {/* Historical Run Inspection Banner (only in Run mode when viewing a non-latest run) */}
+          {isRunView && isInspectingHistory.value && run && (
+            <div class="canvas-history-banner">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                📜 当前画布显示历史运行：{run.id} · {STATUS_LABEL[run.status] || run.status} ·{' '}
+                {(run.requirement || '').slice(0, 60)}
+                {(run.requirement || '').length > 60 ? '…' : ''}
+              </span>
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                style="padding:2px 10px;font-size:11.5px;flex-shrink:0;"
+                onClick={() => (inspectedRunId.value = null)}
+              >
+                切回最新运行
+              </button>
+            </div>
+          )}
+
+          {/* Main Workspace: 2-Column Editor OR 3-Column Run Monitor (Left Queue + Middle Canvas + Right Panel) */}
+          <div class={isRunView ? 'dag-run-workspace' : 'dag-main-dual'}>
+            {/* Left Real-Time Run Queue Sidebar (Run Workspace Mode only) */}
+            {isRunView && !artifactFullscreen.value && (
+              <aside class="run-queue-sidebar">
+                <WorkflowRunHistoryPanel
+                  workflow={wf}
+                  runs={mergedWorkflowRuns.value}
+                  loading={workflowRunsLoading.value}
+                  activeRunId={displayedRun.value?.id || null}
+                  latestRunId={latestRunForWorkflow.value?.id || null}
+                  sidebarMode
+                  onNew-run={() => {
+                    selectedId.value = START_NODE_ID;
+                    artifactFullscreen.value = false;
+                  }}
+                  onSelect-run={(runId: string) => {
+                    inspectedRunId.value = runId;
+                  }}
+                  onInspect-node={({ runId, nodeId }: { runId: string; nodeId: string }) => {
+                    inspectedRunId.value = runId;
+                    selectedId.value = nodeId;
+                  }}
+                  onReuse-requirement={(r: WorkflowRunRecord) => {
+                    requirement.value = r.requirement || '';
+                    if (r.targetRepo) targetRepo.value = r.targetRepo;
+                    selectedId.value = START_NODE_ID;
+                    store.showToast('已将该次需求与工作区填入发起台，可直接再次启动');
+                  }}
+                  onAbort-run={(runId: string) => abortRunById(runId)}
+                  onRefresh={() => loadWorkflowRuns(wf.id)}
+                />
+              </aside>
+            )}
+
             {!artifactFullscreen.value && (
               <div class="canvas-wrap">
-                {/* Contextual Quick-Wire Bar when an expert node is selected */}
-                {selectedExpertNode.value && (
+                {/* Contextual Quick-Wire Bar ONLY in Editor mode */}
+                {!isRunView && !selectedExpertNode.value && selectedId.value === START_NODE_ID && !isDirectRoleMode.value && (
+                  <div class="canvas-quick-wire-bar">
+                    <span class="quick-wire-node-tag">📌 需求输入（起点）</span>
+                    <button
+                      class={`btn btn-sm ${wireMenuKind.value === 'start_next' ? 'btn-primary' : ''}`}
+                      title="连接需求输入到下级角色（支持多路并行起点）"
+                      onClick={() =>
+                        (wireMenuKind.value = wireMenuKind.value === 'start_next' ? null : 'start_next')
+                      }
+                    >
+                      → 连接下级角色{startLinkedTargets.value.size > 0 ? ` (${startLinkedTargets.value.size})` : ''}
+                    </button>
+
+                    {wireMenuKind.value === 'start_next' && (
+                      <div class="quick-wire-popover">
+                        <div class="section-label" style="display:flex;justify-content:space-between;align-items:center;">
+                          <span>选择需求输入要触发的下级角色（可多选并行）</span>
+                          <button
+                            class="btn btn-sm"
+                            style="padding:1px 6px;font-size:10.5px;"
+                            onClick={() => (wireMenuKind.value = null)}
+                          >
+                            关
+                          </button>
+                        </div>
+                        {wf.nodes.length > 0 && (
+                          <div class="quick-wire-section">
+                            <div class="quick-wire-sub">画布已有节点（点击切换连接/断开）</div>
+                            <div class="add-expert-list" style="max-height:150px;">
+                              {wf.nodes.map((n) => {
+                                const nsp = spMap.value.get(n.specialistId);
+                                const linked = startLinkedTargets.value.has(n.id);
+                                return (
+                                  <button
+                                    key={n.id}
+                                    type="button"
+                                    class="add-expert-row"
+                                    onClick={() => quickWireFromStart({ nodeId: n.id })}
+                                  >
+                                    <span class="persona-avatar xs" style={{ background: nsp?.color || '#334155' }}>
+                                      {(n.label || '专').slice(0, 1)}
+                                    </span>
+                                    <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                      {n.label}
+                                    </span>
+                                    <span class={`pill ${linked ? 'pill-accent' : 'pill-soft'}`} style="font-size:10px;">
+                                      {linked ? '✓ 已连' : '+ 连线'}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                        <div class="quick-wire-section">
+                          <div class="quick-wire-sub">新增角色并立即连到需求输入</div>
+                          <div class="add-expert-list" style="max-height:150px;">
+                            {store.specialists.value
+                              .filter((s) => !s.isMetaInterviewer)
+                              .map((sp) => (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  class="add-expert-row"
+                                  onClick={() => quickWireFromStart({ specialistId: sp.id })}
+                                >
+                                  <span class="persona-avatar xs" style={{ background: sp.color }}>
+                                    {(sp.personaName || sp.name).slice(0, 1)}
+                                  </span>
+                                  <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                    + {sp.personaName || sp.name}
+                                  </span>
+                                  <span class="engine-tag">{store.formatEngineLabel(sp.engine)}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!isRunView && selectedExpertNode.value && (
                   <div class="canvas-quick-wire-bar">
                     <span class="quick-wire-node-tag" title={selectedExpertNode.value.label}>
                       🎯 {selectedExpertNode.value.label}
@@ -958,7 +1349,7 @@ export const WorkflowHubView = defineComponent({
                                   <span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                                     + {sp.personaName || sp.name}
                                   </span>
-                                  <span class="engine-tag">{sp.engine}</span>
+                                  <span class="engine-tag">{store.formatEngineLabel(sp.engine)}</span>
                                 </button>
                               ))}
                           </div>
@@ -971,6 +1362,8 @@ export const WorkflowHubView = defineComponent({
                 <VueFlow
                   nodes={flowNodes.value}
                   edges={flowEdges.value}
+                  nodesDraggable={!isRunView}
+                  nodesConnectable={!isRunView}
                   fit-view-on-init
                   onConnect={onConnect}
                   onEdgeClick={onEdgeClick}
@@ -1016,9 +1409,7 @@ export const WorkflowHubView = defineComponent({
                                 ? '6 4'
                                 : isFlowing
                                   ? '7 5'
-                                  : isStartEdge
-                                    ? '4 4'
-                                    : undefined,
+                                  : undefined,
                             }}
                           />
                           {isFlowing && (
@@ -1058,7 +1449,7 @@ export const WorkflowHubView = defineComponent({
                                     title="删除此连线"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      removeEdge(edgeProps.id);
+                                      void requestRemoveEdge(edgeProps.id);
                                     }}
                                   >
                                     ✕ 删除
@@ -1067,17 +1458,19 @@ export const WorkflowHubView = defineComponent({
                               ) : (
                                 <div class={`guild-edge-chip ${isLoop ? 'loop' : ''} ${isFlowing ? 'flowing' : ''}`}>
                                   {d.label && <span class="guild-edge-chip-text">{d.label}</span>}
-                                  <button
-                                    type="button"
-                                    class="guild-edge-quick-del"
-                                    title="点击删除连线"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      removeEdge(edgeProps.id);
-                                    }}
-                                  >
-                                    ×
-                                  </button>
+                                  {!isRunView && (
+                                    <button
+                                      type="button"
+                                      class="guild-edge-quick-del"
+                                      title="点击删除连线"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void requestRemoveEdge(edgeProps.id);
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </div>
@@ -1089,24 +1482,39 @@ export const WorkflowHubView = defineComponent({
                       <div class={`start-input-node ${data.selected ? 'selected' : ''}`}>
                         <div class="start-node-head">
                           <span>📌 需求输入（起点）</span>
-                          <button
-                            class="btn btn-sm btn-primary"
-                            style="padding:2px 8px;font-size:11px;"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (requirement.value.trim().length >= 2) void launchRun('live');
-                              else selectedId.value = START_NODE_ID;
-                            }}
-                          >
-                            ▶ 启动
-                          </button>
+                          {data.isRunView ? (
+                            <span class="pill pill-accent tabular" style="font-size:10px;padding:1px 6px;">
+                              {data.activeRunsCount > 0 ? `进行中 ×${data.activeRunsCount}` : '运行态'}
+                            </span>
+                          ) : (
+                            <button
+                              class="btn btn-sm btn-primary"
+                              style="padding:2px 8px;font-size:11px;"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                viewMode.value = 'run';
+                                selectedId.value = START_NODE_ID;
+                              }}
+                            >
+                              ▶ 去发起
+                            </button>
+                          )}
                         </div>
                         <div class="start-node-preview">
                           {data.requirement?.trim()
                             ? data.requirement.trim().slice(0, 76)
-                            : '点击此处在右侧输入本次任务需求（支持短句或长篇 PRD）…'}
+                            : data.isRunView
+                              ? '点击此处在右侧发起新需求（支持并发多次触发）…'
+                              : '点击此处配置需求起点与下级连线…'}
                         </div>
                         <div class="start-node-repo">{data.targetRepo || '未指定工作区'}</div>
+                        <div class="start-node-footer">
+                          <span>
+                            {data.linkedCount > 0
+                              ? `🔗 已连 ${data.linkedCount} 个下级角色`
+                              : '未显式连下级（拖右侧圆点或点上方连接）'}
+                          </span>
+                        </div>
                         <Handle type="source" position={Position.Right} />
                       </div>
                     ),
@@ -1148,7 +1556,7 @@ export const WorkflowHubView = defineComponent({
                               <span class="expert-node-role">
                                 {sp ? `${sp.personaName || sp.name} · v${sp.version}` : cfg.specialistId}
                               </span>
-                              <span class="engine-tag">{sp?.engine || 'antigravity'}</span>
+                              <span class="engine-tag">{store.formatEngineLabel(sp?.engine || 'primary')}</span>
                             </div>
 
                             {isWorking && (
@@ -1197,7 +1605,7 @@ export const WorkflowHubView = defineComponent({
                     ),
                   }}
                 </VueFlow>
-                {selectedEdge.value ? (
+                {!isRunView && selectedEdge.value ? (
                   <div class="canvas-edge-hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #cbd5e1;color:var(--text-primary);padding:7px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(15,23,42,0.08);">
                     <strong style="font-size:12px;">
                       🔗{' '}
@@ -1226,22 +1634,26 @@ export const WorkflowHubView = defineComponent({
                         onBlur={() => persistWorkflow(false)}
                       />
                     )}
-                    <button
-                      class="btn btn-sm btn-danger"
-                      onClick={() => removeEdge(selectedEdge.value!.id)}
+                    <Popconfirm
+                      title="确认删除这条连线吗？"
+                      okText="确认删除"
+                      cancelText="取消"
+                      okType="danger"
+                      onConfirm={() => removeEdge(selectedEdge.value!.id)}
                     >
-                      🗑 删除连线
-                    </button>
-                    <button
-                      class="btn btn-sm"
-                      onClick={() => (selectedEdgeId.value = null)}
-                    >
+                      <Button size="small" danger>
+                        🗑 删除连线
+                      </Button>
+                    </Popconfirm>
+                    <Button size="small" onClick={() => (selectedEdgeId.value = null)}>
                       完成
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <div class="canvas-edge-hint">
-                    提示：新增角色默认不自动连线；点击角色可用上方快捷栏一键「串联 / 并联 / 评审闭环」，点击任意连线可直接「✕ 删除」或切打回
+                    {isRunView
+                      ? '运行工作台（画布锁定防误触）：点击左侧队列切换并发运行，点击节点审阅产物或把关；调整连线请切至「🛠 流程编排」'
+                      : '流程编排模式：新增角色默认不自动连线；点击起点或角色可用上方快捷栏一键连线，点击连线可删除或切打回'}
                   </div>
                 )}
               </div>
@@ -1253,8 +1665,8 @@ export const WorkflowHubView = defineComponent({
                 workflow={wf}
                 node={selectedExpertNode.value}
                 specialist={spMap.value.get(selectedExpertNode.value.specialistId)}
-                run={run}
-                runNode={run?.nodes[selectedExpertNode.value.id] || null}
+                run={isRunView ? run : null}
+                runNode={isRunView ? run?.nodes[selectedExpertNode.value.id] || null : null}
                 fullscreen={artifactFullscreen.value}
                 onSave-workflow={() => persistWorkflow(true)}
                 onRemove-node={removeNode}
@@ -1265,16 +1677,19 @@ export const WorkflowHubView = defineComponent({
               <aside class="artifact-review-panel">
                 <div class="arp-header">
                   <div>
-                    <strong style="font-size:14.5px;">🎯 直达角色模式（免任务需求发起台）</strong>
+                    <strong style="font-size:14.5px;">🎯 直达角色模式（发起新运行）</strong>
                     <div style="font-size:11.5px;color:var(--text-muted);">
-                      当前流程无需填写固定需求发起台，直接由首节点角色按其职责与工作目录执行
+                      无需填写固定需求发起台，支持多次并发触发；各次运行在左侧运行队列独立隔离
                     </div>
                   </div>
+                  {activeRunsCount > 0 && (
+                    <span class="pill pill-candidate tabular">● {activeRunsCount} 条进行中</span>
+                  )}
                 </div>
                 <div class="arp-body" style="display:flex;flex-direction:column;gap:14px;">
                   {wf.nodes.length === 0 ? (
                     <div class="empty-card">
-                      请先点击顶栏「+ 添加专家」或「⚡ 并行评估组」添加角色节点。
+                      请先切至「🛠 流程编排」点击「+ 添加专家」或「⚡ 并行评估组」添加角色节点。
                     </div>
                   ) : (
                     <>
@@ -1299,10 +1714,14 @@ export const WorkflowHubView = defineComponent({
                         <button
                           class="btn btn-primary"
                           style="padding:9px 20px;font-size:13.5px;"
-                          disabled={runningBusy.value || Boolean(isRunActive)}
+                          disabled={runningBusy.value}
                           onClick={() => launchRun('live')}
                         >
-                          {runningBusy.value ? '启动中…' : '▶ 直接启动执行'}
+                          {runningBusy.value
+                            ? '启动中…'
+                            : activeRunsCount > 0
+                              ? '▶ 并发启动新运行'
+                              : '▶ 直接启动执行'}
                         </button>
                       </div>
                     </>
@@ -1313,15 +1732,51 @@ export const WorkflowHubView = defineComponent({
               <aside class="artifact-review-panel">
                 <div class="arp-header">
                   <div>
-                    <strong style="font-size:14.5px;">📌 任务需求发起台</strong>
+                    <strong style="font-size:14.5px;">
+                      {isRunView ? '🚀 发起新需求运行' : '📌 需求输入起点配置'}
+                    </strong>
                     <div style="font-size:11.5px;color:var(--text-muted);">
-                      输入一句话短需求，或直接粘贴长篇 PRD / 报错栈 / 验收清单（Ctrl + Enter 立即启动）
+                      {isRunView
+                        ? '支持随时并发发起多条需求（Ctrl + Enter 立即启动），旧任务在左侧队列独立继续运行'
+                        : '配置需求输入连接的下级角色；也可直接填写需求一键启动进入运行工作台'}
                     </div>
                   </div>
                   <span class="pill pill-soft tabular">{requirement.value.length} 字</span>
                 </div>
 
                 <div class="arp-body" style="display:flex;flex-direction:column;gap:14px;">
+                  {/* Downstream Links Config — prominent in Editor mode, compact in Run mode */}
+                  {!isRunView && wf.nodes.length > 0 && (
+                    <div class="contract-preview-card" style="padding:10px;display:flex;flex-direction:column;gap:6px;">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <span class="section-label" style="margin:0;">
+                          🔗 需求输入下级连线（点击即连/断开，与角色节点一致）
+                        </span>
+                        <span style="font-size:11px;color:var(--text-muted);">
+                          {startLinkedTargets.value.size > 0
+                            ? `已连 ${startLinkedTargets.value.size} 个下级`
+                            : '未连线时默认从所有无上游节点启动'}
+                        </span>
+                      </div>
+                      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        {wf.nodes.map((node) => {
+                          const connected = startLinkedTargets.value.has(node.id);
+                          return (
+                            <button
+                              key={node.id}
+                              type="button"
+                              class={`btn btn-sm ${connected ? 'btn-primary' : ''}`}
+                              onClick={() => toggleStartEdge(node.id)}
+                            >
+                              {connected ? '✓ → ' : '+ → '}
+                              {node.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <label class="field-mini" style="flex:1;display:flex;flex-direction:column;">
                     <span>本次要交付的任务需求 *</span>
                     <textarea
@@ -1349,96 +1804,79 @@ export const WorkflowHubView = defineComponent({
 
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:6px;">
                     <span style="font-size:12px;color:var(--text-muted);">
-                      将按当前编排顺序驱动 {wf.nodes.filter((n) => n.enabled).length} 位专家协作并自动留档全部产物
+                      {activeRunsCount > 0
+                        ? `当前已有 ${activeRunsCount} 条运行在进行中，启动新需求将独立并发执行`
+                        : `将按当前编排顺序驱动 ${wf.nodes.filter((n) => n.enabled).length} 位专家协作并自动留档`}
                     </span>
-                    <button
-                      class="btn btn-primary"
-                      style="padding:9px 20px;font-size:13.5px;"
-                      disabled={runningBusy.value || Boolean(isRunActive)}
+                    <Button
+                      type="primary"
+                      size="large"
+                      loading={runningBusy.value}
                       onClick={() => launchRun('live')}
                     >
-                      {runningBusy.value ? '启动中…' : '▶ 启动执行当前流程'}
-                    </button>
+                      {activeRunsCount > 0 ? '▶ 并发启动新运行' : '▶ 启动执行当前流程'}
+                    </Button>
                   </div>
                 </div>
               </aside>
             )}
           </div>
 
-          {/* Parallel Evaluation Group Wizard Modal */}
-          {parallelModalOpen.value && (
-            <div
-              class="modal-backdrop"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) parallelModalOpen.value = false;
-              }}
-            >
-              <div class="modal-card" style="max-width:560px;">
-                <div class="drawer-header">
-                  <div>
-                    <div class="drawer-title">⚡ 一键插入「多角色并行 + 汇总评估」拓扑</div>
-                    <div class="drawer-sub">
-                      所选并行角色将同时独立执行同一任务（盲态隔离互不干扰），完成后统一交给评估角色对比总结
-                    </div>
-                  </div>
-                  <button class="btn btn-sm" onClick={() => (parallelModalOpen.value = false)}>
-                    取消
-                  </button>
-                </div>
-                <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
-                  <div>
-                    <div class="section-label">1. 勾选并行执行的角色（至少 2 位，如 A / B / C）</div>
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                      {store.specialists.value
-                        .filter((s) => !s.isMetaInterviewer)
-                        .map((sp) => {
-                          const checked = parallelWorkerIds.value.includes(sp.id);
-                          return (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              class={`btn btn-sm ${checked ? 'btn-primary' : ''}`}
-                              onClick={() => toggleParallelWorker(sp.id)}
-                            >
-                              {checked ? '✓ ' : '+ '}
-                              {sp.personaName || sp.name} ({sp.engine})
-                            </button>
-                          );
-                        })}
-                    </div>
-                  </div>
-                  <label class="field-mini">
-                    <span>2. 选择汇总评估角色（如 D，自动开启多方案对比评估模式）</span>
-                    <select
-                      class="select"
-                      value={parallelEvalId.value}
-                      onChange={(e) => (parallelEvalId.value = (e.target as HTMLSelectElement).value)}
-                    >
-                      {store.specialists.value
-                        .filter((s) => !s.isMetaInterviewer)
-                        .map((sp) => (
-                          <option key={sp.id} value={sp.id}>
-                            {sp.personaName || sp.name} ({sp.engine})
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                </div>
-                <div class="modal-footer">
-                  <button class="btn" onClick={() => (parallelModalOpen.value = false)}>
-                    取消
-                  </button>
-                  <button
-                    class="btn btn-primary"
-                    disabled={parallelWorkerIds.value.length < 2 || !parallelEvalId.value}
-                    onClick={insertParallelEvalGroup}
-                  >
-                    ⚡ 一键生成并自动排布
-                  </button>
+          {/* Parallel Evaluation Group Wizard Modal (Ant Design Vue) */}
+          <Modal
+            open={parallelModalOpen.value}
+            title="⚡ 一键插入「多角色并行 + 汇总评估」拓扑"
+            width={560}
+            centered
+            okText="⚡ 一键生成并自动排布"
+            cancelText="取消"
+            okButtonProps={{
+              disabled: parallelWorkerIds.value.length < 2 || !parallelEvalId.value,
+            }}
+            onOk={insertParallelEvalGroup}
+            onCancel={() => (parallelModalOpen.value = false)}
+          >
+            <div style="display:flex;flex-direction:column;gap:14px;padding-top:6px;">
+              <div style="font-size:12px;color:var(--text-muted);">
+                所选并行角色将同时独立执行同一任务（盲态隔离互不干扰），完成后统一交给评估角色对比总结
+              </div>
+              <div>
+                <div class="section-label">1. 勾选并行执行的角色（至少 2 位，如 A / B / C）</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  {store.specialists.value
+                    .filter((s) => !s.isMetaInterviewer)
+                    .map((sp) => {
+                      const checked = parallelWorkerIds.value.includes(sp.id);
+                      return (
+                        <Button
+                          key={sp.id}
+                          size="small"
+                          type={checked ? 'primary' : 'default'}
+                          onClick={() => toggleParallelWorker(sp.id)}
+                        >
+                          {checked ? '✓ ' : '+ '}
+                          {sp.personaName || sp.name} ({store.formatEngineLabel(sp.engine)})
+                        </Button>
+                      );
+                    })}
                 </div>
               </div>
+              <div class="field-mini">
+                <span>2. 选择汇总评估角色（如 D，自动开启多方案对比评估模式）</span>
+                <Select
+                  style="width:100%;"
+                  value={parallelEvalId.value}
+                  onUpdate:value={(v: unknown) => (parallelEvalId.value = String(v || ''))}
+                  options={store.specialists.value
+                    .filter((s) => !s.isMetaInterviewer)
+                    .map((sp) => ({
+                      value: sp.id,
+                      label: `${sp.personaName || sp.name} (${store.formatEngineLabel(sp.engine)})`,
+                    }))}
+                />
+              </div>
             </div>
-          )}
+          </Modal>
         </div>
       );
     };

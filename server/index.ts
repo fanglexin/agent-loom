@@ -1,11 +1,13 @@
 import http from 'node:http';
 import path from 'node:path';
 import { WorkflowScheduler } from './domains/schedulerService.js';
+import { TaskQueueService } from './domains/taskQueueService.js';
 import { EngineRegistry } from './engines/registry.js';
 import type { AppContext } from './http/context.js';
 import { HttpRouter, sendJson } from './http/router.js';
 import { registerConsultAndArtifactRoutes } from './http/routes/consultRoutes.js';
 import { registerMemoryRoutes } from './http/routes/memoryRoutes.js';
+import { registerMissionRoutes } from './http/routes/missionRoutes.js';
 import { registerScheduleAndFsRoutes } from './http/routes/scheduleRoutes.js';
 import { registerSpecialistRoutes } from './http/routes/specialistRoutes.js';
 import { registerSystemRoutes } from './http/routes/systemRoutes.js';
@@ -33,8 +35,10 @@ export function createGuildServer(customDataDir?: string): {
 
   const engines = new EngineRegistry();
   const sse = new SseHub();
-  const scheduler = new WorkflowScheduler(repo, engines, vault, (ev, payload) => sse.broadcast(ev, payload));
-  const ctx: AppContext = { repo, engines, vault, sse, scheduler };
+  const emitEvent = (ev: string, payload: unknown) => sse.broadcast(ev, payload);
+  const scheduler = new WorkflowScheduler(repo, engines, vault, emitEvent);
+  const taskQueue = new TaskQueueService(repo, engines, vault, emitEvent);
+  const ctx: AppContext = { repo, engines, vault, sse, scheduler, taskQueue };
 
   const router = new HttpRouter();
   registerSystemRoutes(router, ctx);
@@ -43,6 +47,7 @@ export function createGuildServer(customDataDir?: string): {
   registerMemoryRoutes(router, ctx);
   registerConsultAndArtifactRoutes(router, ctx);
   registerScheduleAndFsRoutes(router, ctx);
+  registerMissionRoutes(router, ctx);
 
   const distDir = path.join(repo.paths.projectRoot, 'dist');
 
@@ -73,8 +78,12 @@ export function createGuildServer(customDataDir?: string): {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]).toLowerCase().includes(path.join('server', 'index.ts').toLowerCase());
+  process.env.AGENT_GUILD_RUNNER === '1' ||
+  Boolean(
+    process.argv[1] &&
+      (path.resolve(process.argv[1]).toLowerCase().includes(path.join('server', 'index.ts').toLowerCase()) ||
+        path.basename(process.argv[1]).toLowerCase() === 'runner.mjs'),
+  );
 
 if (isDirectRun) {
   const { server, ctx } = createGuildServer();

@@ -1,4 +1,4 @@
-import type { GeneratedRoleDraft, ResourceHint } from '../../shared/types.js';
+import type { EngineType, GeneratedRoleDraft, ResourceHint } from '../../shared/types.js';
 import type { EngineRegistry } from '../engines/registry.js';
 import type { IGuildRepository } from '../storage/repository.js';
 import { discoverInstalledSkills } from './skillsCatalog.js';
@@ -32,7 +32,7 @@ function extractJsonObject(raw: string): Record<string, any> | null {
   }
 }
 
-function buildFallbackRoleDraft(idea: string, installedSkillNames: string[]): GeneratedRoleDraft {
+export function buildFallbackRoleDraft(idea: string, installedSkillNames: string[]): GeneratedRoleDraft {
   const clean = idea.trim();
   const shortRole = clean
     .replace(/^(?:帮我|请)?(?:新建|创建|生成|做)?(?:一个|一位)?/u, '')
@@ -123,15 +123,14 @@ function buildFallbackRoleDraft(idea: string, installedSkillNames: string[]): Ge
 }
 
 /**
- * Use local Antigravity (AGY) to quickly generate an engine-agnostic, contract-complete specialist draft
- * from a single sentence. The generated role stays `engineConfigured: false` & `hireStatus: 'candidate'`
- * until the user binds an engine and interviews it.
+ * Use the Primary Agent (or an explicitly selected engine) to quickly generate an engine-agnostic,
+ * contract-complete specialist draft from a single sentence.
  */
-export async function generateRoleDraftWithAgy(
+export async function generateRoleDraft(
   repo: IGuildRepository,
   engines: EngineRegistry,
-  params: { idea: string; dryRun?: boolean },
-): Promise<{ ok: boolean; draft?: GeneratedRoleDraft; usedFallback?: boolean; error?: string }> {
+  params: { idea: string; dryRun?: boolean; engine?: EngineType },
+): Promise<{ ok: boolean; draft?: GeneratedRoleDraft; usedEngine?: EngineType; usedFallback?: boolean; error?: string }> {
   const idea = (params.idea || '').trim();
   if (idea.length < 3) {
     return { ok: false, error: '请至少用 3 个字描述你想创建的专家角色' };
@@ -188,22 +187,22 @@ export async function generateRoleDraftWithAgy(
   ].join('\n\n');
 
   try {
+    const resolved = await engines.resolveExecutionEngine(params.engine || 'primary', repo);
     const res = await engines.execute(
       {
-        engine: 'antigravity',
-        model: 'default',
+        engine: resolved.engine,
+        model: resolved.config.defaultModel || 'default',
         effort: 'medium',
         sandbox: 'read-only',
         prompt,
         cwd: repo.paths.projectRoot,
-        timeoutMs: 90_000,
       },
       {},
-      repo.getDeviceEngine('antigravity'),
+      resolved.config,
     );
     const parsed = extractJsonObject(res.stdout);
     if (!parsed || !parsed.name) {
-      return { ok: true, draft: fallback, usedFallback: true };
+      return { ok: true, draft: fallback, usedEngine: resolved.engine, usedFallback: true };
     }
 
     const validSkillSet = new Set(skillNames);
@@ -263,8 +262,13 @@ export async function generateRoleDraftWithAgy(
         },
       ],
     };
-    return { ok: true, draft, usedFallback: false };
-  } catch {
+    return { ok: true, draft, usedEngine: resolved.engine, usedFallback: false };
+  } catch (err) {
+    if ((err as { code?: string })?.code === 'ENGINE_UNAVAILABLE') {
+      return { ok: false, error: (err as Error).message };
+    }
     return { ok: true, draft: fallback, usedFallback: true };
   }
 }
+
+export const generateRoleDraftWithAgy = generateRoleDraft;

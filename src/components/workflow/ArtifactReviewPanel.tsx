@@ -1,4 +1,6 @@
+import { Button, Input, Popconfirm, Select } from 'ant-design-vue';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { getEngineModelOptions } from '../../../shared/modelPresets';
 import type {
   DagNodeConfig,
   DagWorkflow,
@@ -9,11 +11,13 @@ import type {
 } from '../../../shared/types';
 import { artifactsApi } from '../../api/artifactsApi';
 import { memoryApi } from '../../api/memoryApi';
+import { specialistsApi } from '../../api/specialistsApi';
 import { workflowsApi } from '../../api/workflowsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
 import { DirectoryPicker } from '../common/DirectoryPicker';
 import { MarkdownView } from '../common/MarkdownView';
 import { ResourceRequestCard } from '../common/ResourceRequestCard';
+import { ArtifactFullscreenModal } from './ArtifactFullscreenModal';
 
 const STATUS_LABEL: Record<string, string> = {
   pending: '待执行',
@@ -60,6 +64,35 @@ export const ArtifactReviewPanel = defineComponent({
   setup(props, { emit }) {
     const store = useGuildStore();
     const settingsOpen = ref(false);
+    const fullscreenModalOpen = ref(false);
+    const switchingRoleModel = ref(false);
+
+    const roleEffectiveEngine = computed(() => {
+      const sp = props.specialist;
+      if (!sp || !sp.engine || sp.engine === 'primary') return store.primaryEngine.value;
+      return store.toolchain.value?.engines.find((e) => e.engine === sp.engine) || null;
+    });
+
+    const roleModelOptions = computed(() =>
+      getEngineModelOptions(roleEffectiveEngine.value, true),
+    );
+
+    async function switchSpecialistModel(nextModel: string) {
+      const sp = props.specialist;
+      if (!sp) return;
+      const clean = (nextModel || '').trim() || 'default';
+      if (clean === (sp.model || 'default')) return;
+      switchingRoleModel.value = true;
+      try {
+        await specialistsApi.update(sp.id, { model: clean });
+        await store.refreshSpecialists();
+        store.showToast(`已将角色「${sp.personaName || sp.name}」模型切换为 ${clean}`);
+      } catch (err) {
+        store.showToast(`切换角色模型失败：${(err as Error).message}`);
+      } finally {
+        switchingRoleModel.value = false;
+      }
+    }
     const contentTab = ref<'deliverable' | 'handoff' | 'trace' | 'history'>('deliverable');
     const thinkingExpanded = ref(true);
     const editingArtifact = ref(false);
@@ -495,7 +528,22 @@ export const ArtifactReviewPanel = defineComponent({
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-size:13.5px;">{node.label}</strong>
-                  <span class="engine-tag">{sp?.engine || '-'}</span>
+                  <span class="engine-tag">{store.formatEngineLabel(sp?.engine)}</span>
+                  {sp && (
+                    <Select
+                      size="small"
+                      showSearch
+                      dropdownMatchSelectWidth={false}
+                      style="min-width:130px;max-width:210px;"
+                      value={sp.model || 'default'}
+                      options={roleModelOptions.value}
+                      loading={switchingRoleModel.value}
+                      disabled={switchingRoleModel.value}
+                      onUpdate:value={(v: unknown) => {
+                        void switchSpecialistModel(String(v ?? 'default'));
+                      }}
+                    />
+                  )}
                   {rn && (
                     <span class={`pill ${rn.status === 'passed' ? 'pill-hired' : rn.status === 'failed' ? 'pill-rejected' : rn.status === 'awaiting_approval' || rn.status === 'awaiting_input' ? 'pill-checkpoint' : 'pill-soft'} tabular`}>
                       {STATUS_LABEL[rn.status] || rn.status}
@@ -518,8 +566,9 @@ export const ArtifactReviewPanel = defineComponent({
             </div>
 
             <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-              <button
-                class={`btn btn-sm ${node.requireApproval ? 'btn-warning' : ''}`}
+              <Button
+                size="small"
+                type={node.requireApproval ? 'primary' : 'default'}
                 title="切换是否为关键把关节点"
                 onClick={() => {
                   node.requireApproval = !node.requireApproval;
@@ -527,27 +576,30 @@ export const ArtifactReviewPanel = defineComponent({
                 }}
               >
                 ⚑ {node.requireApproval ? '已设把关' : '设把关'}
-              </button>
-              <button
-                class={`btn btn-sm ${settingsOpen.value ? 'btn-primary' : ''}`}
+              </Button>
+              <Button
+                size="small"
+                type={settingsOpen.value ? 'primary' : 'default'}
                 onClick={() => (settingsOpen.value = !settingsOpen.value)}
               >
                 ⚙ 设置
-              </button>
-              <button
-                class="btn btn-sm"
+              </Button>
+              <Button
+                size="small"
                 title="打开宽屏滑动抽屉单独向这位专家提问"
                 onClick={() => store.openConsultDrawer(node.specialistId, props.run?.targetRepo)}
               >
                 💬 单聊
-              </button>
-              <button
-                class="btn btn-sm"
-                title={props.fullscreen ? '退出放大' : '放大全屏看产物'}
-                onClick={() => emit('toggle-fullscreen')}
+              </Button>
+              <Button
+                size="small"
+                type="primary"
+                ghost
+                title="大屏 Markdown 预览与回复纠偏"
+                onClick={() => (fullscreenModalOpen.value = true)}
               >
-                {props.fullscreen ? '收起' : '⤢ 放大'}
-              </button>
+                ⤢ 大屏查看/回复
+              </Button>
             </div>
           </div>
 
@@ -782,16 +834,24 @@ export const ArtifactReviewPanel = defineComponent({
 
               <div style="display:flex;justify-content:space-between;gap:8px;">
                 <div style="display:flex;gap:6px;">
-                  <button class="btn btn-sm btn-primary" onClick={() => emit('save-workflow')}>
+                  <Button size="small" type="primary" onClick={() => emit('save-workflow')}>
                     保存节点设置
-                  </button>
-                  <button class="btn btn-sm" onClick={() => emit('rerun-from-node', node.id)}>
+                  </Button>
+                  <Button size="small" onClick={() => emit('rerun-from-node', node.id)}>
                     ▶ 从此节点起执行
-                  </button>
+                  </Button>
                 </div>
-                <button class="btn btn-sm btn-danger" onClick={() => emit('remove-node', node.id)}>
-                  移除该节点
-                </button>
+                <Popconfirm
+                  title={`确认移除节点「${node.label}」及其关联连线吗？`}
+                  okText="确认移除"
+                  cancelText="取消"
+                  okType="danger"
+                  onConfirm={() => emit('remove-node', node.id)}
+                >
+                  <Button size="small" danger>
+                    移除该节点
+                  </Button>
+                </Popconfirm>
               </div>
             </div>
           )}
@@ -1200,20 +1260,24 @@ export const ArtifactReviewPanel = defineComponent({
                     ))}
                   </select>
                 )}
-                <button
-                  class="btn btn-sm btn-warning"
+                <Button
+                  size="small"
                   disabled={Boolean(busy.value)}
                   onClick={() => submitCheckpoint('revise')}
                 >
                   🔄 {rejectTargetNodeId.value ? '定向打回上游' : '打回重做'}
-                </button>
-                <button
-                  class="btn btn-sm btn-danger"
-                  disabled={Boolean(busy.value)}
-                  onClick={() => submitCheckpoint('abort')}
+                </Button>
+                <Popconfirm
+                  title="确认终止当前运行吗？"
+                  okText="确认终止"
+                  cancelText="取消"
+                  okType="danger"
+                  onConfirm={() => submitCheckpoint('abort')}
                 >
-                  ⏹ 终止
-                </button>
+                  <Button size="small" danger disabled={Boolean(busy.value)}>
+                    ⏹ 终止
+                  </Button>
+                </Popconfirm>
               </div>
             </div>
           )}
@@ -1221,20 +1285,38 @@ export const ArtifactReviewPanel = defineComponent({
           {/* Compact 1-Line Quick Correction Footer */}
           {!isAwaitingApproval && (
             <div class="arp-quick-feedback">
-              <input
-                class="input"
+              <Input
+                size="small"
                 value={quickFeedback.value}
-                placeholder="💬 发现产物偏差？记一句纠偏（先总结优化，绝不私自注入）"
-                onInput={(e) => (quickFeedback.value = (e.target as HTMLInputElement).value)}
-                onKeydown={(e) => {
-                  if (e.key === 'Enter') void submitQuickCorrection();
-                }}
+                placeholder="💬 发现产物偏差？记一句纠偏沉淀经验（或点右上角「大屏查看/回复」追问修订）"
+                onUpdate:value={(v: string) => (quickFeedback.value = v)}
+                onPressEnter={() => void submitQuickCorrection()}
               />
-              <button class="btn btn-sm btn-warning" onClick={submitQuickCorrection}>
-                纠偏
-              </button>
+              <Button size="small" onClick={submitQuickCorrection}>
+                纠偏入库
+              </Button>
             </div>
           )}
+
+          {/* Fullscreen Markdown Preview + Reply Correction Workbench */}
+          <ArtifactFullscreenModal
+            open={fullscreenModalOpen.value}
+            workflowId={props.workflow.id}
+            runId={activeRunId.value}
+            node={node}
+            specialist={sp}
+            runNode={rn}
+            content={displayedBody}
+            handoff={fullHandoff.value || rn?.finalHandoff || ''}
+            isRunning={isRunning}
+            isAwaitingApproval={isAwaitingApproval}
+            onClose={() => (fullscreenModalOpen.value = false)}
+            onUpdated={(payload: { content: string; handoff: string }) => {
+              fullContent.value = payload.content;
+              fullHandoff.value = payload.handoff;
+              void store.refreshRuns();
+            }}
+          />
         </aside>
       );
     };

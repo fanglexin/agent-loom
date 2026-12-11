@@ -15,8 +15,21 @@ import { requestJson } from './http';
 
 export const specialistsApi = {
   list: () => requestJson<SpecialistProfile[]>('/api/specialists'),
+  generateRole: (
+    idea: string,
+    opts: { dryRun?: boolean; engine?: EngineType } = {},
+    signal?: AbortSignal,
+  ) =>
+    requestJson<{ ok: boolean; draft: GeneratedRoleDraft; usedEngine?: EngineType; usedFallback?: boolean }>(
+      '/api/specialists/generate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ idea, dryRun: Boolean(opts.dryRun), engine: opts.engine }),
+        signal,
+      },
+    ),
   generateWithAgy: (idea: string, dryRun = false, signal?: AbortSignal) =>
-    requestJson<{ ok: boolean; draft: GeneratedRoleDraft; usedFallback?: boolean }>(
+    requestJson<{ ok: boolean; draft: GeneratedRoleDraft; usedEngine?: EngineType; usedFallback?: boolean }>(
       '/api/specialists/generate',
       { method: 'POST', body: JSON.stringify({ idea, dryRun }), signal },
     ),

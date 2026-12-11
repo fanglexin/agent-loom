@@ -11,15 +11,20 @@ import type {
   EngineAdapterKind,
   EngineType,
   HardGateRule,
+  HarnessErrorStat,
   InterviewAttempt,
   LessonRecord,
   NodeExecutionHistoryItem,
   NodeRunRecord,
   OutputContract,
+  ProjectVerificationProfile,
+  PromptMode,
   ResourceHint,
   SpecialistArtifactRecord,
   SpecialistProfile,
   StorageInfo,
+  VerificationConfig,
+  VerificationRoundResult,
   WorkflowRunRecord,
   WorkflowSchedule,
 } from '../../shared/types.js';
@@ -213,8 +218,17 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('specialists', 'output_contract_json', 'TEXT');
     this.ensureColumn('specialists', 'resource_hints_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('specialists', 'default_working_dir', 'TEXT');
+    this.ensureColumn('specialists', 'prompt_mode', "TEXT NOT NULL DEFAULT 'structured'");
 
     this.ensureColumn('workflows', 'entry_mode', "TEXT NOT NULL DEFAULT 'requirement_composer'");
+    this.ensureColumn('workflows', 'prompt_mode', 'TEXT');
+    this.ensureColumn('workflows', 'verification_json', 'TEXT');
+
+    this.ensureColumn('workflow_runs', 'priority', 'INTEGER NOT NULL DEFAULT 0');
+    this.ensureColumn('workflow_runs', 'prompt_mode', 'TEXT');
+    this.ensureColumn('workflow_runs', 'verification_json', 'TEXT');
+    this.ensureColumn('workflow_runs', 'parent_batch_id', 'TEXT');
+    this.ensureColumn('workflow_runs', 'queue_reason', 'TEXT');
 
     this.ensureColumn('lessons', 'module_key', 'TEXT');
     this.ensureColumn('correction_inbox', 'module_key', 'TEXT');
@@ -228,6 +242,8 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('run_node_executions', 'peer_reject_history_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('run_node_executions', 'artifact_id', 'TEXT');
     this.ensureColumn('run_node_executions', 'resolved_working_dir', 'TEXT');
+    this.ensureColumn('run_node_executions', 'verification_rounds_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('run_node_executions', 'verification_passed', 'INTEGER');
 
     // v3.3: Dynamic Agent Hub (API+Key, Local Discovery, Custom CLI)
     this.ensureColumn('device_engines', 'adapter_kind', "TEXT NOT NULL DEFAULT 'antigravity'");
@@ -243,6 +259,14 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.db.exec("UPDATE device_engines SET adapter_kind = 'deterministic' WHERE engine = 'deterministic' AND adapter_kind = 'antigravity';");
 
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_lessons_module_tier ON lessons(module_key, tier);');
+
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
 
     if (!this.hasMigration('schema_v3_1')) {
       this.withTransaction(() => {
@@ -264,6 +288,16 @@ export class SqliteGuildRepository implements IGuildRepository {
           }
         }
         this.recordMigration('schema_v3_1');
+      });
+    }
+
+    if (!this.hasMigration('schema_v3_4_primary_agent')) {
+      this.withTransaction(() => {
+        // Migrate existing unlocked antigravity roles to follow Primary Agent ('primary')
+        this.db.exec(
+          "UPDATE specialists SET engine = 'primary' WHERE engine = 'antigravity' AND locked_engine = 0;",
+        );
+        this.recordMigration('schema_v3_4_primary_agent');
       });
     }
   }
@@ -426,7 +460,46 @@ export class SqliteGuildRepository implements IGuildRepository {
       throw new AppError('PROTECTED_RESOURCE', '内置确定性硬门禁引擎不可删除', 403);
     }
     const info = this.db.prepare('DELETE FROM device_engines WHERE engine = ?').run(engine);
+    if (Number(info.changes) > 0 && this.getPrimaryEngineId() === engine) {
+      this.setPrimaryEngineId(null);
+    }
     return Number(info.changes) > 0;
+  }
+
+  // ---- App Settings & Primary Agent ----
+
+  getSetting(key: string): string | undefined {
+    const row = this.db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
+      | { value?: string }
+      | undefined;
+    return row?.value;
+  }
+
+  setSetting(key: string, value: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(key, value, now);
+  }
+
+  deleteSetting(key: string): void {
+    this.db.prepare('DELETE FROM app_settings WHERE key = ?').run(key);
+  }
+
+  getPrimaryEngineId(): EngineType | null {
+    const val = this.getSetting('primary_engine_id');
+    return val && val.trim() ? (val.trim() as EngineType) : null;
+  }
+
+  setPrimaryEngineId(engine: EngineType | null): void {
+    if (!engine || engine === 'primary') {
+      this.deleteSetting('primary_engine_id');
+      return;
+    }
+    this.setSetting('primary_engine_id', String(engine));
   }
 
   // ---- Specialists & Interview Attempts ----
@@ -475,6 +548,7 @@ export class SqliteGuildRepository implements IGuildRepository {
       model: String(row.model || 'default'),
       effort: String(row.effort || 'high') as SpecialistProfile['effort'],
       sandbox: String(row.sandbox || 'read-only') as SpecialistProfile['sandbox'],
+      promptMode: (row.prompt_mode === 'native' ? 'native' : 'structured') as PromptMode,
       defaultWorkingDir: row.default_working_dir ? String(row.default_working_dir) : undefined,
       version: Number(row.version || 1),
       hireStatus: String(row.hire_status || 'candidate') as SpecialistProfile['hireStatus'],
@@ -551,13 +625,13 @@ export class SqliteGuildRepository implements IGuildRepository {
         .prepare(`
           INSERT INTO specialists (
             id, persona_name, name, role_title, tagline, specialty_tags_json,
-            color, engine, engine_configured, bound_skills_json, model, effort, sandbox, default_working_dir,
+            color, engine, engine_configured, bound_skills_json, model, effort, sandbox, prompt_mode, default_working_dir,
             version, hire_status, locked_engine, is_meta_interviewer, benchmark_policy,
             output_contract_json, resource_hints_json,
             allowed_capabilities_json, forbidden_capabilities_json,
             input_artifacts_json, output_artifacts_json, system_prompt,
             interview_cases_json, upgrade_log_json, sort_order, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           profile.id,
@@ -573,6 +647,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           profile.model || 'default',
           profile.effort || 'high',
           profile.sandbox || 'read-only',
+          profile.promptMode === 'structured' ? 'structured' : 'native',
           profile.defaultWorkingDir?.trim() || null,
           profile.version || 1,
           profile.hireStatus || 'candidate',
@@ -628,6 +703,7 @@ export class SqliteGuildRepository implements IGuildRepository {
             model = ?,
             effort = ?,
             sandbox = ?,
+            prompt_mode = ?,
             default_working_dir = ?,
             version = ?,
             hire_status = ?,
@@ -659,6 +735,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           merged.model || 'default',
           merged.effort || 'high',
           merged.sandbox || 'read-only',
+          merged.promptMode === 'native' ? 'native' : 'structured',
           merged.defaultWorkingDir?.trim() || null,
           merged.version || 1,
           merged.hireStatus || 'candidate',
@@ -758,6 +835,8 @@ export class SqliteGuildRepository implements IGuildRepository {
       description: String(row.description || ''),
       requireHiredOnly: Boolean(row.require_hired_only),
       entryMode: (row.entry_mode === 'direct_role' ? 'direct_role' : 'requirement_composer'),
+      promptMode: row.prompt_mode === 'native' || row.prompt_mode === 'structured' ? (row.prompt_mode as PromptMode) : undefined,
+      verification: parseJson<VerificationConfig | undefined>(row.verification_json, undefined),
       nodes: parseJson(row.nodes_json, []),
       edges: parseJson(row.edges_json, []),
       updatedAt: String(row.updated_at),
@@ -787,13 +866,15 @@ export class SqliteGuildRepository implements IGuildRepository {
     };
     this.db
       .prepare(`
-        INSERT INTO workflows (id, name, description, require_hired_only, entry_mode, nodes_json, edges_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO workflows (id, name, description, require_hired_only, entry_mode, prompt_mode, verification_json, nodes_json, edges_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           description = excluded.description,
           require_hired_only = excluded.require_hired_only,
           entry_mode = excluded.entry_mode,
+          prompt_mode = excluded.prompt_mode,
+          verification_json = excluded.verification_json,
           nodes_json = excluded.nodes_json,
           edges_json = excluded.edges_json,
           updated_at = excluded.updated_at
@@ -804,6 +885,8 @@ export class SqliteGuildRepository implements IGuildRepository {
         updated.description || '',
         updated.requireHiredOnly ? 1 : 0,
         updated.entryMode || 'requirement_composer',
+        updated.promptMode || null,
+        updated.verification ? JSON.stringify(updated.verification) : null,
         JSON.stringify(updated.nodes || []),
         JSON.stringify(updated.edges || []),
         updated.updatedAt,
@@ -812,8 +895,13 @@ export class SqliteGuildRepository implements IGuildRepository {
   }
 
   deleteWorkflow(id: string): boolean {
-    const res = this.db.prepare('DELETE FROM workflows WHERE id = ?').run(id);
-    return Number(res.changes || 0) > 0;
+    let deleted = false;
+    this.withTransaction(() => {
+      this.db.prepare('DELETE FROM workflow_schedules WHERE workflow_id = ?').run(id);
+      const res = this.db.prepare('DELETE FROM workflows WHERE id = ?').run(id);
+      deleted = Number(res.changes || 0) > 0;
+    });
+    return deleted;
   }
 
   // ---- Runs & Node Executions ----
@@ -844,6 +932,11 @@ export class SqliteGuildRepository implements IGuildRepository {
       outputPreview: String(row.output_preview || ''),
       artifactPath: row.artifact_path ? String(row.artifact_path) : undefined,
       resolvedWorkingDir: row.resolved_working_dir ? String(row.resolved_working_dir) : undefined,
+      verificationRounds: parseJson<VerificationRoundResult[]>(row.verification_rounds_json, []),
+      verificationPassed:
+        row.verification_passed === null || row.verification_passed === undefined
+          ? undefined
+          : Boolean(row.verification_passed),
       error: row.error ? String(row.error) : undefined,
     };
   }
@@ -874,13 +967,62 @@ export class SqliteGuildRepository implements IGuildRepository {
       artifactsDir: String(row.artifacts_dir),
       nodes,
       lessonsLearned: Number(row.lessons_learned || 0),
+      priority: Number(row.priority || 0),
+      promptMode: row.prompt_mode === 'native' || row.prompt_mode === 'structured' ? (row.prompt_mode as PromptMode) : undefined,
+      verification: parseJson<VerificationConfig | undefined>(row.verification_json, undefined),
+      parentBatchId: row.parent_batch_id ? String(row.parent_batch_id) : undefined,
+      queueReason: row.queue_reason ? String(row.queue_reason) : undefined,
     };
   }
 
-  listRuns(limit: number = 40): WorkflowRunRecord[] {
+  listRuns(
+    limitOrFilter:
+      | number
+      | {
+          workflowId?: string;
+          q?: string;
+          status?: string;
+          includeDryRun?: boolean;
+          limit?: number;
+        } = 40,
+  ): WorkflowRunRecord[] {
+    const filter =
+      typeof limitOrFilter === 'number'
+        ? { limit: limitOrFilter }
+        : limitOrFilter || {};
+    const limit = Math.max(1, Math.min(200, filter.limit ?? 40));
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (filter.workflowId) {
+      where.push('workflow_id = ?');
+      params.push(filter.workflowId);
+    }
+    if (filter.includeDryRun === false) {
+      where.push("execution_mode != 'dry_run'");
+    }
+    if (filter.status && filter.status !== 'all') {
+      if (filter.status === 'action') {
+        where.push("status IN ('waiting_approval', 'waiting_input')");
+      } else if (filter.status === 'failed_or_aborted') {
+        where.push("status IN ('failed', 'aborted')");
+      } else {
+        where.push('status = ?');
+        params.push(filter.status);
+      }
+    }
+    if (filter.q && filter.q.trim()) {
+      const like = `%${filter.q.trim().toLowerCase()}%`;
+      where.push(
+        '(LOWER(requirement) LIKE ? OR LOWER(id) LIKE ? OR LOWER(target_repo) LIKE ? OR LOWER(workflow_name) LIKE ?)',
+      );
+      params.push(like, like, like, like);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
     const rows = this.db
-      .prepare('SELECT * FROM workflow_runs ORDER BY started_at DESC LIMIT ?')
-      .all(limit) as Record<string, unknown>[];
+      .prepare(`SELECT * FROM workflow_runs ${whereSql} ORDER BY started_at DESC LIMIT ?`)
+      .all(...params, limit) as Record<string, unknown>[];
     return rows.map((r) => this.hydrateRun(r));
   }
 
@@ -898,13 +1040,19 @@ export class SqliteGuildRepository implements IGuildRepository {
           INSERT INTO workflow_runs (
             id, workflow_id, workflow_name, requirement, target_repo, mode,
             entry_node_id, execution_mode, status, pending_approval_node_id,
-            started_at, finished_at, artifacts_dir, lessons_learned
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            started_at, finished_at, artifacts_dir, lessons_learned,
+            priority, prompt_mode, verification_json, parent_batch_id, queue_reason
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             status = excluded.status,
             pending_approval_node_id = excluded.pending_approval_node_id,
             finished_at = excluded.finished_at,
-            lessons_learned = excluded.lessons_learned
+            lessons_learned = excluded.lessons_learned,
+            priority = excluded.priority,
+            prompt_mode = excluded.prompt_mode,
+            verification_json = excluded.verification_json,
+            parent_batch_id = excluded.parent_batch_id,
+            queue_reason = excluded.queue_reason
         `)
         .run(
           run.id,
@@ -921,6 +1069,11 @@ export class SqliteGuildRepository implements IGuildRepository {
           run.finishedAt || null,
           run.artifactsDir,
           run.lessonsLearned || 0,
+          run.priority || 0,
+          run.promptMode || null,
+          run.verification ? JSON.stringify(run.verification) : null,
+          run.parentBatchId || null,
+          run.queueReason || null,
         );
 
       const nodeStmt = this.db.prepare(`
@@ -930,8 +1083,9 @@ export class SqliteGuildRepository implements IGuildRepository {
           raw_output, final_handoff, human_edited, human_edit_note,
           pending_resource_request_json, peer_reject_history_json, artifact_id,
           started_at, finished_at, duration_ms, exit_code, injected_lesson_ids_json,
-          output_preview, artifact_path, resolved_working_dir, error
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          output_preview, artifact_path, resolved_working_dir,
+          verification_rounds_json, verification_passed, error
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(run_id, node_id) DO UPDATE SET
           module_key = excluded.module_key,
           status = excluded.status,
@@ -952,6 +1106,8 @@ export class SqliteGuildRepository implements IGuildRepository {
           output_preview = excluded.output_preview,
           artifact_path = excluded.artifact_path,
           resolved_working_dir = excluded.resolved_working_dir,
+          verification_rounds_json = excluded.verification_rounds_json,
+          verification_passed = excluded.verification_passed,
           error = excluded.error
       `);
 
@@ -982,6 +1138,8 @@ export class SqliteGuildRepository implements IGuildRepository {
           n.outputPreview || '',
           n.artifactPath || null,
           n.resolvedWorkingDir || null,
+          JSON.stringify(n.verificationRounds || []),
+          n.verificationPassed === undefined ? null : n.verificationPassed ? 1 : 0,
           n.error || null,
         );
       }
@@ -1802,6 +1960,134 @@ export class SqliteGuildRepository implements IGuildRepository {
   deleteSchedule(id: string): boolean {
     const res = this.db.prepare('DELETE FROM workflow_schedules WHERE id = ?').run(id);
     return Number(res.changes || 0) > 0;
+  }
+
+  deleteSchedulesByWorkflow(workflowId: string): number {
+    const res = this.db.prepare('DELETE FROM workflow_schedules WHERE workflow_id = ?').run(workflowId);
+    return Number(res.changes || 0);
+  }
+
+  // ---- v3.3: Harness Error Stats & Per-Project Verification Profiles ----
+
+  private mapHarnessErrorStat(row: Record<string, unknown>): HarnessErrorStat {
+    return {
+      fingerprint: String(row.fingerprint),
+      projectRepo: String(row.project_repo || ''),
+      command: String(row.command || ''),
+      errorCode: String(row.error_code || ''),
+      sampleError: String(row.sample_error || ''),
+      hitCount: Number(row.hit_count || 1),
+      lastFixSummary: String(row.last_fix_summary || ''),
+      correctionId: row.correction_id ? String(row.correction_id) : undefined,
+      lessonId: row.lesson_id ? String(row.lesson_id) : undefined,
+      dismissed: Boolean(row.dismissed),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  getHarnessErrorStat(fingerprint: string): HarnessErrorStat | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM harness_error_stats WHERE fingerprint = ?')
+      .get(fingerprint) as Record<string, unknown> | undefined;
+    return row ? this.mapHarnessErrorStat(row) : undefined;
+  }
+
+  upsertHarnessErrorStat(stat: HarnessErrorStat): HarnessErrorStat {
+    const now = new Date().toISOString();
+    const saved: HarnessErrorStat = {
+      ...stat,
+      createdAt: stat.createdAt || now,
+      updatedAt: now,
+    };
+    this.db
+      .prepare(`
+        INSERT INTO harness_error_stats (
+          fingerprint, project_repo, command, error_code, sample_error,
+          hit_count, last_fix_summary, correction_id, lesson_id, dismissed,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(fingerprint) DO UPDATE SET
+          project_repo = excluded.project_repo,
+          command = excluded.command,
+          error_code = excluded.error_code,
+          sample_error = excluded.sample_error,
+          hit_count = excluded.hit_count,
+          last_fix_summary = excluded.last_fix_summary,
+          correction_id = excluded.correction_id,
+          lesson_id = excluded.lesson_id,
+          dismissed = excluded.dismissed,
+          updated_at = excluded.updated_at
+      `)
+      .run(
+        saved.fingerprint,
+        saved.projectRepo,
+        saved.command,
+        saved.errorCode || '',
+        saved.sampleError,
+        saved.hitCount,
+        saved.lastFixSummary || '',
+        saved.correctionId || null,
+        saved.lessonId || null,
+        saved.dismissed ? 1 : 0,
+        saved.createdAt,
+        saved.updatedAt,
+      );
+    return saved;
+  }
+
+  listHarnessErrorStats(projectRepo?: string, limit: number = 50): HarnessErrorStat[] {
+    const safeLimit = Math.max(1, Math.min(200, limit));
+    if (projectRepo && projectRepo.trim()) {
+      const rows = this.db
+        .prepare('SELECT * FROM harness_error_stats WHERE project_repo = ? ORDER BY hit_count DESC, updated_at DESC LIMIT ?')
+        .all(projectRepo.trim(), safeLimit) as Record<string, unknown>[];
+      return rows.map((r) => this.mapHarnessErrorStat(r));
+    }
+    const rows = this.db
+      .prepare('SELECT * FROM harness_error_stats ORDER BY hit_count DESC, updated_at DESC LIMIT ?')
+      .all(safeLimit) as Record<string, unknown>[];
+    return rows.map((r) => this.mapHarnessErrorStat(r));
+  }
+
+  markHarnessErrorDismissedByCorrection(correctionId: string): void {
+    this.db
+      .prepare('UPDATE harness_error_stats SET dismissed = 1, updated_at = ? WHERE correction_id = ?')
+      .run(new Date().toISOString(), correctionId);
+  }
+
+  private normalizeRepoKey(projectRepo: string): string {
+    return path.resolve(projectRepo.trim()).replace(/\\/g, '/').toLowerCase();
+  }
+
+  getProjectVerificationProfile(projectRepo: string): ProjectVerificationProfile | undefined {
+    if (!projectRepo?.trim()) return undefined;
+    const key = `project_verification:${this.normalizeRepoKey(projectRepo)}`;
+    const raw = this.getSetting(key);
+    return parseJson<ProjectVerificationProfile | undefined>(raw, undefined);
+  }
+
+  saveProjectVerificationProfile(profile: ProjectVerificationProfile): ProjectVerificationProfile {
+    const saved: ProjectVerificationProfile = {
+      ...profile,
+      projectRepo: profile.projectRepo.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    const key = `project_verification:${this.normalizeRepoKey(saved.projectRepo)}`;
+    this.setSetting(key, JSON.stringify(saved));
+    return saved;
+  }
+
+  listProjectVerificationProfiles(): ProjectVerificationProfile[] {
+    const rows = this.db
+      .prepare("SELECT value FROM app_settings WHERE key LIKE 'project_verification:%' ORDER BY updated_at DESC")
+      .all() as Array<{ value: string }>;
+    const list: ProjectVerificationProfile[] = [];
+    for (const r of rows) {
+      const parsed = parseJson<ProjectVerificationProfile | undefined>(r.value, undefined);
+      if (parsed) list.push(parsed);
+    }
+    return list;
   }
 
   // ---- Migrations & Storage Info ----

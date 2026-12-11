@@ -7,9 +7,11 @@ import type {
   DeviceEngineConfig,
   EngineType,
   HardGateRule,
+  HarnessErrorStat,
   InterviewAttempt,
   LessonRecord,
   NodeExecutionHistoryItem,
+  ProjectVerificationProfile,
   SpecialistArtifactRecord,
   SpecialistProfile,
   StorageInfo,
@@ -48,6 +50,13 @@ export interface IGuildRepository {
   upsertDeviceEngine(config: DeviceEngineConfig): DeviceEngineConfig;
   deleteDeviceEngine(engine: EngineType): boolean;
 
+  // Global app settings & Primary Agent
+  getSetting(key: string): string | undefined;
+  setSetting(key: string, value: string): void;
+  deleteSetting(key: string): void;
+  getPrimaryEngineId(): EngineType | null;
+  setPrimaryEngineId(engine: EngineType | null): void;
+
   // Specialist roles (editable, cloneable, removable)
   listSpecialists(): SpecialistProfile[];
   getSpecialist(id: string): SpecialistProfile | undefined;
@@ -71,7 +80,17 @@ export interface IGuildRepository {
   deleteWorkflow(id: string): boolean;
 
   // Workflow runs & node executions
-  listRuns(limit?: number): WorkflowRunRecord[];
+  listRuns(
+    limitOrFilter?:
+      | number
+      | {
+          workflowId?: string;
+          q?: string;
+          status?: string;
+          includeDryRun?: boolean;
+          limit?: number;
+        },
+  ): WorkflowRunRecord[];
   getRun(runId: string): WorkflowRunRecord | undefined;
   saveRun(run: WorkflowRunRecord): WorkflowRunRecord;
   listNodeExecutionHistory(filter: {
@@ -127,6 +146,16 @@ export interface IGuildRepository {
   getSchedule(id: string): WorkflowSchedule | undefined;
   upsertSchedule(schedule: WorkflowSchedule): WorkflowSchedule;
   deleteSchedule(id: string): boolean;
+  deleteSchedulesByWorkflow(workflowId: string): number;
+
+  // v3.3: Harness high-signal error stats & per-project verification profiles
+  getHarnessErrorStat(fingerprint: string): HarnessErrorStat | undefined;
+  upsertHarnessErrorStat(stat: HarnessErrorStat): HarnessErrorStat;
+  listHarnessErrorStats(projectRepo?: string, limit?: number): HarnessErrorStat[];
+  markHarnessErrorDismissedByCorrection(correctionId: string): void;
+  getProjectVerificationProfile(projectRepo: string): ProjectVerificationProfile | undefined;
+  saveProjectVerificationProfile(profile: ProjectVerificationProfile): ProjectVerificationProfile;
+  listProjectVerificationProfiles(): ProjectVerificationProfile[];
 
   // Migration marker & storage inspection
   hasMigration(id: string): boolean;

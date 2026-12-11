@@ -1,7 +1,10 @@
+import { ConfigProvider } from 'ant-design-vue';
+import zhCN from 'ant-design-vue/es/locale/zh_CN';
 import { defineComponent, onMounted } from 'vue';
 import {
   ClipboardCheck,
   GitBranch,
+  Layers,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,8 +20,25 @@ import { useGuildStore } from './composables/useGuildStore';
 import { AgentHubView } from './views/AgentHubView';
 import { InterviewView } from './views/InterviewView';
 import { LearningView } from './views/LearningView';
+import { MissionControlView } from './views/MissionControlView';
 import { RoleLibraryView } from './views/RoleLibraryView';
 import { WorkflowHubView } from './views/WorkflowHubView';
+
+const ANT_THEME = {
+  token: {
+    colorPrimary: '#18181b',
+    colorInfo: '#2563eb',
+    colorSuccess: '#059669',
+    colorWarning: '#b45309',
+    colorError: '#dc2626',
+    colorBgLayout: '#fafafa',
+    colorBgContainer: '#ffffff',
+    colorTextBase: '#09090b',
+    borderRadius: 7,
+    fontFamily:
+      "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
+  },
+};
 
 export default defineComponent({
   name: 'App',
@@ -36,7 +56,8 @@ export default defineComponent({
       const collapsed = store.sidebarCollapsed.value;
 
       return (
-        <div class="app-shell">
+        <ConfigProvider locale={zhCN} theme={ANT_THEME}>
+          <div class="app-shell">
           <aside class={`app-sidebar ${collapsed ? 'is-collapsed' : ''}`} aria-label="主侧边栏导航">
             <div class="sidebar-top">
               <div
@@ -77,6 +98,22 @@ export default defineComponent({
 
             <nav class="sidebar-nav" aria-label="主功能导航">
               {!collapsed && <div class="sidebar-group-label">工作台</div>}
+
+              <button
+                type="button"
+                class={`sidebar-item ${store.activeTab.value === 'mission' ? 'active' : ''}`}
+                title="总控看板（并发任务队列与自动验收）"
+                onClick={() => (store.activeTab.value = 'mission')}
+              >
+                <Layers size={16} class="sidebar-item-icon" />
+                {!collapsed && <span class="sidebar-item-label">总控看板</span>}
+                {!collapsed &&
+                  (store.missionQueue.value.runningCount + store.missionQueue.value.queuedCount > 0 ? (
+                    <span class="nav-badge tabular" style="background:#dbeafe;color:#1d4ed8;">
+                      {store.missionQueue.value.runningCount}/{store.missionQueue.value.queuedCount}
+                    </span>
+                  ) : null)}
+              </button>
 
               <button
                 type="button"
@@ -153,6 +190,7 @@ export default defineComponent({
           </aside>
 
           <main class="workspace-body">
+            {store.activeTab.value === 'mission' && <MissionControlView />}
             {store.activeTab.value === 'workflow' && <WorkflowHubView />}
             {store.activeTab.value === 'roles' && <RoleLibraryView />}
             {store.activeTab.value === 'interview' && <InterviewView />}
@@ -170,7 +208,8 @@ export default defineComponent({
               {store.toastMessage.value}
             </div>
           )}
-        </div>
+          </div>
+        </ConfigProvider>
       );
     };
   },

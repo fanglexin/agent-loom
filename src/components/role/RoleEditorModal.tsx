@@ -1,5 +1,7 @@
-import { defineComponent, reactive, watch } from 'vue';
-import type { EngineType, InstalledSkillInfo, SandboxMode, SpecialistProfile } from '../../../shared/types';
+import { Select } from 'ant-design-vue';
+import { computed, defineComponent, reactive, watch } from 'vue';
+import { getEngineModelOptions } from '../../../shared/modelPresets';
+import type { EngineType, InstalledSkillInfo, PromptMode, SandboxMode, SpecialistProfile } from '../../../shared/types';
 import { useGuildStore } from '../../composables/useGuildStore';
 import { DirectoryPicker } from '../common/DirectoryPicker';
 import { SkillPicker } from './SkillPicker';
@@ -24,10 +26,11 @@ export const RoleEditorModal = defineComponent({
       tagline: '',
       specialtyTagsText: '',
       color: '#0369a1',
-      engine: 'antigravity' as EngineType,
+      engine: 'primary' as EngineType,
       model: 'default',
       effort: 'high' as 'low' | 'medium' | 'high',
       sandbox: 'read-only' as SandboxMode,
+      promptMode: 'native' as PromptMode,
       defaultWorkingDir: '',
       boundSkills: [] as string[],
       userGoal: '',
@@ -38,6 +41,15 @@ export const RoleEditorModal = defineComponent({
       benchmarkPolicy: '',
       systemPrompt: '',
     });
+
+    const effectiveEngineInfo = computed(() => {
+      if (form.engine === 'primary') return store.primaryEngine.value;
+      return store.toolchain.value?.engines.find((e) => e.engine === form.engine) || null;
+    });
+
+    const roleModelOptions = computed(() =>
+      getEngineModelOptions(effectiveEngineInfo.value, true),
+    );
 
     watch(
       () => [props.open, props.editing] as const,
@@ -54,6 +66,7 @@ export const RoleEditorModal = defineComponent({
           form.model = sp.model || 'default';
           form.effort = sp.effort || 'high';
           form.sandbox = sp.sandbox || 'read-only';
+          form.promptMode = sp.promptMode || 'structured';
           form.defaultWorkingDir = sp.defaultWorkingDir || '';
           form.boundSkills = [...(sp.boundSkills || [])];
           form.userGoal = sp.outputContract?.userGoal || '';
@@ -70,10 +83,11 @@ export const RoleEditorModal = defineComponent({
           form.tagline = '';
           form.specialtyTagsText = '自主优先交付，标准结构化输出';
           form.color = '#0369a1';
-          form.engine = 'antigravity';
+          form.engine = 'primary';
           form.model = 'default';
           form.effort = 'high';
           form.sandbox = 'workspace-write';
+          form.promptMode = 'native';
           form.defaultWorkingDir = '';
           form.boundSkills = [];
           form.userGoal = '向用户直接交付结论清晰、可落地的标准 Markdown 成果与量化验收清单';
@@ -108,6 +122,7 @@ export const RoleEditorModal = defineComponent({
         tagline: form.tagline.trim(),
         specialtyTags: splitTags(form.specialtyTagsText),
         color: form.color,
+        promptMode: form.promptMode,
         defaultWorkingDir: form.defaultWorkingDir.trim() || undefined,
         boundSkills: form.boundSkills,
         outputContract: {
@@ -227,6 +242,18 @@ export const RoleEditorModal = defineComponent({
                 />
               </div>
 
+              <label class="field-label">
+                <span>Prompt 模式（新建默认 Native 精简原生模式，释放底层 Agent 能力）</span>
+                <select
+                  class="select"
+                  value={form.promptMode}
+                  onChange={(e) => (form.promptMode = (e.target as HTMLSelectElement).value as PromptMode)}
+                >
+                  <option value="native">Native 精简原生模式（推荐 · 无冗长套话与强制 XML 协议）</option>
+                  <option value="structured">Structured 结构化专家契约（含双受众契约与完整协议）</option>
+                </select>
+              </label>
+
               {/* Engine configuration ONLY shown when editing an existing role! */}
               {props.editing ? (
                 <div class="form-grid-4" style="margin-top:10px;">
@@ -238,41 +265,43 @@ export const RoleEditorModal = defineComponent({
                       onChange={(e) => {
                         const nextEng = (e.target as HTMLSelectElement).value as EngineType;
                         form.engine = nextEng;
-                        const found = store.toolchain.value?.engines.find((x) => x.engine === nextEng);
-                        if (found?.config.defaultModel && (!form.model || form.model === 'default')) {
-                          form.model = found.config.defaultModel;
+                        if (nextEng === 'primary') {
+                          form.model = 'default';
+                        } else {
+                          const found = store.toolchain.value?.engines.find((x) => x.engine === nextEng);
+                          if (found?.config.defaultModel && (!form.model || form.model === 'default')) {
+                            form.model = found.config.defaultModel;
+                          }
                         }
                       }}
                     >
+                      <option value="primary">
+                        ★ 跟随主 Agent{store.primaryEngine.value ? `（${store.primaryEngine.value.displayName}）` : ''}
+                      </option>
                       {(store.toolchain.value?.engines || []).map((eng) => (
                         <option key={eng.engine} value={eng.engine}>
                           {eng.available ? '● ' : '○ '}
                           {eng.displayName} ({eng.engine})
                         </option>
                       ))}
-                      {!(store.toolchain.value?.engines || []).some((e) => e.engine === form.engine) && (
-                        <option value={form.engine}>{form.engine}</option>
-                      )}
+                      {form.engine !== 'primary' &&
+                        !(store.toolchain.value?.engines || []).some((e) => e.engine === form.engine) && (
+                          <option value={form.engine}>{form.engine}</option>
+                        )}
                     </select>
                   </label>
-                  <label class="field-mini">
-                    <span>模型名（留 default 跟随引擎默认）</span>
-                    <input
-                      class="input"
-                      list="role-editor-model-options"
-                      value={form.model}
-                      onInput={(e) => (form.model = (e.target as HTMLInputElement).value)}
+                  <div class="field-mini">
+                    <span>模型选择（支持搜索全部模型）</span>
+                    <Select
+                      showSearch
+                      dropdownMatchSelectWidth={false}
+                      style="width:100%;"
+                      value={form.model || 'default'}
+                      options={roleModelOptions.value}
+                      placeholder="选择模型"
+                      onUpdate:value={(v: unknown) => (form.model = String(v ?? 'default'))}
                     />
-                    <datalist id="role-editor-model-options">
-                      <option value="default" />
-                      {(
-                        store.toolchain.value?.engines.find((e) => e.engine === form.engine)?.config
-                          .availableModels || []
-                      ).map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                  </label>
+                  </div>
                   <label class="field-mini">
                     <span>推理深度</span>
                     <select
@@ -302,7 +331,7 @@ export const RoleEditorModal = defineComponent({
                 </div>
               ) : (
                 <div class="module-inherit-banner" style="margin-top:10px;">
-                  说明：新建角色阶段专注定义角色本身与目标产出，创建完成后即可在档案卡配置挂载引擎并前往面试考核。
+                  说明：新建角色默认「跟随主 Agent」（{store.primaryEngine.value?.displayName || '待配置'}），创建后也可随时在档案卡中改为独立引擎，并支持一键上岗或面试考核上岗。
                 </div>
               )}
 

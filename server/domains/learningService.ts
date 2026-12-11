@@ -186,6 +186,7 @@ export function buildDraftFromCorrection(
     consult_feedback: '单专家直连对话纠偏',
     interview_reject: '面试淘汰复盘教训',
     interview_synthesize: '面试融合优化沉淀',
+    harness_autofix: '自动验收高信号修复',
     manual: '人工手动录入',
   };
 

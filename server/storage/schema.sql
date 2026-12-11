@@ -5,6 +5,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS device_engines (
   engine TEXT PRIMARY KEY,
   display_name TEXT NOT NULL,
@@ -39,6 +45,7 @@ CREATE TABLE IF NOT EXISTS specialists (
   model TEXT NOT NULL DEFAULT 'default',
   effort TEXT NOT NULL DEFAULT 'high',
   sandbox TEXT NOT NULL DEFAULT 'read-only',
+  prompt_mode TEXT NOT NULL DEFAULT 'structured',
   version INTEGER NOT NULL DEFAULT 1,
   hire_status TEXT NOT NULL DEFAULT 'candidate',
   locked_engine INTEGER NOT NULL DEFAULT 0,
@@ -90,6 +97,8 @@ CREATE TABLE IF NOT EXISTS workflows (
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   require_hired_only INTEGER NOT NULL DEFAULT 0,
+  prompt_mode TEXT,
+  verification_json TEXT,
   nodes_json TEXT NOT NULL DEFAULT '[]',
   edges_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
@@ -109,7 +118,12 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
   started_at TEXT NOT NULL,
   finished_at TEXT,
   artifacts_dir TEXT NOT NULL,
-  lessons_learned INTEGER NOT NULL DEFAULT 0
+  lessons_learned INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 0,
+  prompt_mode TEXT,
+  verification_json TEXT,
+  parent_batch_id TEXT,
+  queue_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_started
@@ -143,6 +157,8 @@ CREATE TABLE IF NOT EXISTS run_node_executions (
   injected_lesson_ids_json TEXT NOT NULL DEFAULT '[]',
   output_preview TEXT NOT NULL DEFAULT '',
   artifact_path TEXT,
+  verification_rounds_json TEXT NOT NULL DEFAULT '[]',
+  verification_passed INTEGER,
   error TEXT,
   PRIMARY KEY (run_id, node_id),
   FOREIGN KEY (run_id) REFERENCES workflow_runs(id) ON DELETE CASCADE
@@ -323,3 +339,22 @@ CREATE TABLE IF NOT EXISTS workflow_schedules (
 
 CREATE INDEX IF NOT EXISTS idx_schedules_enabled_next
   ON workflow_schedules(enabled, next_run_at);
+
+-- v3.3: Harness Error Fingerprint Stats (4-layer high-signal filter)
+CREATE TABLE IF NOT EXISTS harness_error_stats (
+  fingerprint TEXT PRIMARY KEY,
+  project_repo TEXT NOT NULL,
+  command TEXT NOT NULL,
+  error_code TEXT NOT NULL DEFAULT '',
+  sample_error TEXT NOT NULL,
+  hit_count INTEGER NOT NULL DEFAULT 1,
+  last_fix_summary TEXT NOT NULL DEFAULT '',
+  correction_id TEXT,
+  lesson_id TEXT,
+  dismissed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_harness_stats_repo_updated
+  ON harness_error_stats(project_repo, updated_at DESC);

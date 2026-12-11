@@ -1,5 +1,6 @@
 export type BuiltinEngineType = 'antigravity' | 'codex' | 'ocr' | 'deterministic';
-export type EngineType = BuiltinEngineType | (string & {});
+export const PRIMARY_ENGINE_REF = 'primary' as const;
+export type EngineType = BuiltinEngineType | typeof PRIMARY_ENGINE_REF | (string & {});
 
 export type EngineAdapterKind =
   | 'antigravity'
@@ -14,6 +15,60 @@ export type EngineAdapterKind =
 export type HireStatus = 'candidate' | 'probation' | 'hired' | 'rejected';
 
 export type SandboxMode = 'read-only' | 'workspace-write';
+
+export type PromptMode = 'native' | 'structured';
+
+export interface VerificationConfig {
+  enabled: boolean;
+  /** Sequential verification commands executed in working directory (e.g. ["pnpm typecheck", "pnpm test"]) */
+  commands: string[];
+  /** Whether to also run enabled hard_gates regex scan */
+  runHardGates?: boolean;
+  /** Max auto-fix rounds when verification fails (default 3, 0 disables auto-fix) */
+  maxAutoFixRounds: number;
+  /** Timeout per command in seconds (default 120) */
+  commandTimeoutSec?: number;
+}
+
+export interface VerificationCommandResult {
+  command: string;
+  exitCode: number;
+  durationMs: number;
+  stdoutTail: string;
+  stderrTail: string;
+  passed: boolean;
+}
+
+export interface VerificationRoundResult {
+  round: number;
+  passed: boolean;
+  commands: VerificationCommandResult[];
+  hardGateViolations: HardGateViolation[];
+  summary: string;
+  at: string;
+}
+
+export interface HarnessErrorStat {
+  fingerprint: string;
+  projectRepo: string;
+  command: string;
+  errorCode: string;
+  sampleError: string;
+  hitCount: number;
+  lastFixSummary: string;
+  correctionId?: string;
+  lessonId?: string;
+  dismissed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectVerificationProfile {
+  projectRepo: string;
+  verification: VerificationConfig;
+  defaultPromptMode?: PromptMode;
+  updatedAt: string;
+}
 
 export type AppErrorCode =
   | 'VALIDATION_ERROR'
@@ -162,6 +217,8 @@ export interface SpecialistProfile {
   model: string;
   effort: 'low' | 'medium' | 'high';
   sandbox: SandboxMode;
+  /** 'native' (default for new roles) uses lean high-signal prompt; 'structured' uses full contract + XML protocol */
+  promptMode?: PromptMode;
   /** Optional default working directory for this specialist (inherited by consult & workflow nodes) */
   defaultWorkingDir?: string;
   version: number;
@@ -237,6 +294,7 @@ export type CorrectionSource =
   | 'consult_feedback'
   | 'interview_reject'
   | 'interview_synthesize'
+  | 'harness_autofix'
   | 'manual';
 
 export interface CorrectionInboxItem {
@@ -274,6 +332,10 @@ export interface DagNodeConfig {
   joinStrategy?: 'wait_all' | 'allow_partial';
   /** Auto-inject multi-candidate comparison/evaluation instructions when in-degree >= 2 (default true) */
   joinEvaluationPrompt?: boolean;
+  /** Optional per-node prompt mode override */
+  promptMode?: PromptMode;
+  /** Optional deterministic verification harness config */
+  verification?: VerificationConfig;
 }
 
 export interface DagEdgeConfig {
@@ -295,6 +357,8 @@ export interface DagWorkflow {
   requireHiredOnly: boolean;
   /** 'requirement_composer' (default) shows Start Composer node; 'direct_role' starts directly from root role node(s) */
   entryMode?: WorkflowEntryMode;
+  promptMode?: PromptMode;
+  verification?: VerificationConfig;
   nodes: DagNodeConfig[];
   edges: DagEdgeConfig[];
   updatedAt: string;
@@ -303,6 +367,7 @@ export interface DagWorkflow {
 export type NodeRunStatus =
   | 'pending'
   | 'running'
+  | 'verifying'
   | 'awaiting_input'
   | 'awaiting_approval'
   | 'rejected_by_peer'
@@ -337,6 +402,8 @@ export interface NodeRunRecord {
   outputPreview: string;
   artifactPath?: string;
   resolvedWorkingDir?: string;
+  verificationRounds?: VerificationRoundResult[];
+  verificationPassed?: boolean;
   error?: string;
 }
 
@@ -349,13 +416,33 @@ export interface WorkflowRunRecord {
   mode: 'full' | 'single_node' | 'from_node';
   entryNodeId?: string;
   executionMode: 'live' | 'dry_run';
-  status: 'running' | 'waiting_input' | 'waiting_approval' | 'passed' | 'failed' | 'degraded' | 'aborted';
+  status: 'queued' | 'running' | 'verifying' | 'waiting_input' | 'waiting_approval' | 'passed' | 'failed' | 'degraded' | 'aborted';
   pendingApprovalNodeId?: string;
   startedAt: string;
   finishedAt?: string;
   artifactsDir: string;
   nodes: Record<string, NodeRunRecord>;
   lessonsLearned: number;
+  priority?: number;
+  promptMode?: PromptMode;
+  verification?: VerificationConfig;
+  parentBatchId?: string;
+  queueReason?: string;
+}
+
+export interface EngineSlotStatus {
+  engine: EngineType;
+  displayName: string;
+  active: number;
+  maxConcurrency: number;
+}
+
+export interface MissionQueueSnapshot {
+  paused: boolean;
+  queuedCount: number;
+  runningCount: number;
+  engineSlots: EngineSlotStatus[];
+  lockedDirectories: Array<{ dir: string; runId: string }>;
 }
 
 export interface NodeExecutionHistoryItem {
@@ -492,6 +579,10 @@ export interface EngineHealthInfo {
   adapterKind: EngineAdapterKind;
   source: 'builtin' | 'api' | 'discovered' | 'custom';
   available: boolean;
+  isPrimary?: boolean;
+  capabilities?: {
+    workspaceWrite: boolean;
+  };
   binary: string | null;
   version: string | null;
   supportsStreaming: boolean;
@@ -527,6 +618,8 @@ export interface EngineTestResult {
 }
 
 export interface ToolchainStatus {
+  primaryEngineId: EngineType | null;
+  primaryEngineFallback?: boolean;
   antigravity: { available: boolean; binary: string | null; version: string | null };
   codex: { available: boolean; binary: string | null; version: string | null };
   ocr: { available: boolean; binary: string | null; version: string | null };
@@ -534,6 +627,92 @@ export interface ToolchainStatus {
   node: { available: boolean; version: string | null };
   engines: EngineHealthInfo[];
   capabilityGaps: Array<{ area: string; impact: 'high' | 'medium' | 'low'; detail: string; ask: string }>;
+}
+
+// ---- Two-Step One-Sentence Workflow Composer Types ----
+
+export interface WorkflowRoleMatch {
+  specialistId: string;
+  assignedDuty: string;
+  matchReason: string;
+  selected?: boolean;
+}
+
+export interface ProposedWorkflowRole {
+  tempId: string;
+  reason: string;
+  draft: GeneratedRoleDraft;
+  /** 'primary' (default: follow primary agent) or explicit EngineType */
+  engine: EngineType;
+  /** 'hired' = 一键上岗, 'candidate' = 待面试上岗（流程中仍可试跑） */
+  hireMode: 'hired' | 'candidate';
+  selected?: boolean;
+  /** Optional: user replaces this proposed role with an existing specialistId */
+  replaceWithSpecialistId?: string;
+}
+
+export interface WorkflowRolePlan {
+  taskSummary: string;
+  usedEngine: EngineType;
+  usedFallback?: boolean;
+  matchedRoles: WorkflowRoleMatch[];
+  proposedNewRoles: ProposedWorkflowRole[];
+}
+
+export interface WorkflowConfirmedRoleRef {
+  /** Existing specialistId OR proposed tempId */
+  refId: string;
+  isNew: boolean;
+  name: string;
+  personaName?: string;
+  roleTitle: string;
+  assignedDuty: string;
+  engine: EngineType;
+  hireMode?: 'hired' | 'candidate';
+}
+
+export interface WorkflowDagNodeDraft {
+  id: string;
+  roleRefId: string;
+  isNewRole: boolean;
+  label: string;
+  moduleKey?: string;
+  customInstruction?: string;
+  requireApproval?: boolean;
+  position: { x: number; y: number };
+}
+
+export interface WorkflowDagEdgeDraft {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  kind: 'sequence' | 'loop_on_fail';
+  condition?: string;
+}
+
+export interface WorkflowDagPlan {
+  name: string;
+  description: string;
+  entryMode: WorkflowEntryMode;
+  usedEngine: EngineType;
+  usedFallback?: boolean;
+  nodes: WorkflowDagNodeDraft[];
+  edges: WorkflowDagEdgeDraft[];
+}
+
+export interface WorkflowCommitInput {
+  name: string;
+  description: string;
+  entryMode?: WorkflowEntryMode;
+  newRoles: Array<{
+    tempId: string;
+    draft: GeneratedRoleDraft;
+    engine: EngineType;
+    hireMode: 'hired' | 'candidate';
+  }>;
+  nodes: WorkflowDagNodeDraft[];
+  edges: WorkflowDagEdgeDraft[];
 }
 
 export interface ArchiveManifest {

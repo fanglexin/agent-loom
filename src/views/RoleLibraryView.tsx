@@ -5,6 +5,7 @@ import { PersonaCard } from '../components/role/PersonaCard';
 import { QuickGenerateRoleModal } from '../components/role/QuickGenerateRoleModal';
 import { RoleEditorModal } from '../components/role/RoleEditorModal';
 import { useGuildStore } from '../composables/useGuildStore';
+import { confirmAction } from '../utils/confirm';
 
 export const RoleLibraryView = defineComponent({
   name: 'RoleLibraryView',
@@ -131,24 +132,28 @@ export const RoleLibraryView = defineComponent({
     }
 
     async function handleClone(sp: SpecialistProfile) {
-      const altEngine: EngineType = sp.engine === 'antigravity' ? 'codex' : 'antigravity';
-      const defaultPersona = `${sp.personaName || sp.name} (${altEngine === 'codex' ? 'Codex 变体' : 'AGY 变体'})`;
+      const candidates = store.availableAiEngines.value;
+      const alt = candidates.find((e) => e.engine !== sp.engine);
+      const altEngine: EngineType = alt?.engine || 'primary';
+      const defaultPersona = `${sp.personaName || sp.name} (${alt ? `${alt.displayName} 变体` : '变体'})`;
       try {
         const cloned = await specialistsApi.clone(sp.id, {
           engine: altEngine,
           personaName: defaultPersona,
         });
         await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
-        store.showToast(`已克隆同岗位变体「${cloned.personaName}」（挂载 ${cloned.engine}）`);
+        store.showToast(`已克隆同岗位变体「${cloned.personaName}」（${store.formatEngineLabel(cloned.engine)}）`);
       } catch (err) {
         store.showToast(`克隆失败：${(err as Error).message}`);
       }
     }
 
     async function handleDelete(sp: SpecialistProfile) {
-      const ok = window.confirm(
-        `确认删除专家角色「${sp.personaName || sp.name}」吗？\n\n• 不会影响本地设备引擎配置\n• 将自动清理编排图中引用该角色的孤立节点`,
-      );
+      const ok = await confirmAction({
+        title: `确认删除专家角色「${sp.personaName || sp.name}」吗？`,
+        content: '不会影响本地设备引擎配置；将自动清理编排图中引用该角色的孤立节点。',
+        okText: '确认删除',
+      });
       if (!ok) return;
       try {
         const res = await specialistsApi.remove(sp.id);
@@ -167,15 +172,15 @@ export const RoleLibraryView = defineComponent({
           <div>
             <h2 class="page-h2">百官名册（角色署衙）</h2>
             <p class="page-sub">
-              基于 AGY 一句话快速建角（先定角色与标准目标结果，建完再配引擎与面试）；支持同岗位双引擎变体并存与随时单聊提问
+              由主 Agent（{store.primaryEngine.value?.displayName || '未配置'}）驱动一句话快速建角；所有角色默认「跟随主 Agent」，也可独立挂载任意引擎，支持一键上岗与面试考核
             </p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <button class="btn" onClick={() => (store.engineDrawerOpen.value = true)}>
-              ⚙ 设备引擎配置
+              ⚙ 引擎与主 Agent 配置
             </button>
             <button class="btn btn-primary" onClick={openQuickCreate}>
-              ✨ AGY 一句话新建角色
+              ✨ 一句话新建角色
             </button>
           </div>
         </div>
@@ -195,6 +200,7 @@ export const RoleLibraryView = defineComponent({
             onChange={(e) => (engineFilter.value = (e.target as HTMLSelectElement).value as any)}
           >
             <option value="all">全部挂载引擎</option>
+            <option value="primary">★ 跟随主 Agent</option>
             {(store.toolchain.value?.engines || []).map((eng) => (
               <option key={eng.engine} value={eng.engine}>
                 {eng.displayName}

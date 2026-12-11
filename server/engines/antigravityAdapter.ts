@@ -73,7 +73,7 @@ export class AntigravityAdapter implements IEngineAdapter {
 
     const proc = await spawnManagedProcess(agyBin, args, {
       cwd: req.cwd,
-      timeoutMs: req.timeoutMs ?? 150_000,
+      timeoutMs: req.timeoutMs,
       signal: req.signal,
       onStdoutLine: (line) => {
         const trimmed = line.trim();

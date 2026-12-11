@@ -1,4 +1,5 @@
 import type { WorkflowScheduler } from '../domains/schedulerService.js';
+import type { TaskQueueService } from '../domains/taskQueueService.js';
 import type { EngineRegistry } from '../engines/registry.js';
 import type { ArchiveVault } from '../storage/archiveVault.js';
 import type { IGuildRepository } from '../storage/repository.js';
@@ -10,4 +11,5 @@ export interface AppContext {
   vault: ArchiveVault;
   sse: SseHub;
   scheduler: WorkflowScheduler;
+  taskQueue: TaskQueueService;
 }

@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:4311",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm build && pnpm build:server",
     "frontendDist": "../dist"
   },
   "app": {
@@ -32,6 +32,12 @@
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "../dist-server/runner.mjs": "server/runner.mjs",
+      "../dist-server/schema.sql": "server/schema.sql",
+      "../specialists/registry.json": "specialists/registry.json",
+      "../workflows/workflows.json": "workflows/workflows.json"
+    }
   }
 }

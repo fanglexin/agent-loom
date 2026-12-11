@@ -23,7 +23,7 @@ export const SynthesizeDrawer = defineComponent({
       mode: 'upgrade_in_place' as 'upgrade_in_place' | 'create_new',
       personaName: '',
       name: '',
-      engine: 'antigravity' as EngineType,
+      engine: 'primary' as EngineType,
       specialtyTagsText: '',
       systemPrompt: '',
       addToWorkflow: true,
@@ -165,7 +165,7 @@ export const SynthesizeDrawer = defineComponent({
                   class="textarea"
                   rows={3}
                   value={instruction.value}
-                  placeholder="例如：保留 AGY 的整体分层和落地清晰度，吸收 Codex 的并发锁与边界挑刺，去掉废话并强制给出量化回滚表"
+                  placeholder="例如：保留方案 A 的整体分层和落地清晰度，吸收方案 B 的并发锁与边界挑刺，去掉废话并强制给出量化回滚表"
                   onInput={(e) => (instruction.value = (e.target as HTMLTextAreaElement).value)}
                 />
               </label>
@@ -226,6 +226,9 @@ export const SynthesizeDrawer = defineComponent({
                         value={commitForm.engine}
                         onChange={(e) => (commitForm.engine = (e.target as HTMLSelectElement).value as EngineType)}
                       >
+                        <option value="primary">
+                          ★ 跟随主 Agent{store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
+                        </option>
                         {store.configurableEngines.value.map((eng) => (
                           <option key={eng.engine} value={eng.engine}>
                             {eng.available ? '● ' : '○ '}

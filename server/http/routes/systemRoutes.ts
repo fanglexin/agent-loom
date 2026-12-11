@@ -1,6 +1,7 @@
 import type { DeviceEngineConfig, EngineAdapterKind, EngineType } from '../../../shared/types.js';
 import { discoverInstalledSkills } from '../../domains/skillsCatalog.js';
 import { discoverLocalTools } from '../../engines/localDiscovery.js';
+import { discoverModelsForEngine } from '../../engines/modelDiscovery.js';
 import { fetchOpenAiCompatibleModels } from '../../engines/openAiCompatibleAdapter.js';
 import { sanitizeDeviceConfigForClient } from '../../engines/registry.js';
 import { AppError } from '../../storage/repository.js';
@@ -34,8 +35,26 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
 
   router.get('/api/toolchain', async ({ json }) => {
     const configs = ctx.repo.listDeviceEngines();
-    const status = await ctx.engines.probeToolchain(configs);
+    const status = await ctx.engines.probeToolchain(configs, ctx.repo.getPrimaryEngineId());
     json(200, status);
+  });
+
+  router.put('/api/settings/primary-engine', async ({ readJson, json }) => {
+    const body = await readJson();
+    const engineId = String(body.engine || '').trim() as EngineType;
+    if (!engineId || engineId === 'primary' || engineId === 'deterministic') {
+      throw new AppError('VALIDATION_ERROR', '请选择一个有效的 AI 引擎作为主 Agent', 400);
+    }
+    const existing = ctx.repo.getDeviceEngine(engineId);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `未找到引擎：${engineId}`, 404);
+    }
+    if (existing.enabled === false) {
+      throw new AppError('VALIDATION_ERROR', `引擎「${existing.displayName}」当前处于禁用状态，请先启用再设为主 Agent`, 400);
+    }
+    ctx.repo.setPrimaryEngineId(engineId);
+    const status = await ctx.engines.probeToolchain(ctx.repo.listDeviceEngines(), engineId);
+    json(200, { ok: true, primaryEngineId: engineId, toolchain: status });
   });
 
   router.get('/api/storage', ({ json }) => {
@@ -109,6 +128,16 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       notes: body.notes ? String(body.notes) : undefined,
       updatedAt: new Date().toISOString(),
     });
+    // Auto-promote to Primary Agent if requested or if no valid primary engine is configured yet
+    const currentPrimary = ctx.repo.getPrimaryEngineId();
+    const currentPrimaryCfg = currentPrimary ? ctx.repo.getDeviceEngine(currentPrimary) : undefined;
+    if (
+      created.enabled !== false &&
+      created.engine !== 'deterministic' &&
+      (Boolean(body.setAsPrimary) || !currentPrimaryCfg || currentPrimaryCfg.enabled === false)
+    ) {
+      ctx.repo.setPrimaryEngineId(created.engine);
+    }
     json(201, sanitizeDeviceConfigForClient(created));
   });
 
@@ -164,6 +193,42 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
     json(200, { ok: true, engine: eng });
   });
 
+  // Real smoke test for an unsaved draft config (before saving)
+  router.post('/api/engines/test-config', async ({ readJson, json }) => {
+    const body = await readJson();
+    const adapterKind = String(body.adapterKind || 'openai-compatible') as EngineAdapterKind;
+    if (!VALID_ADAPTER_KINDS.includes(adapterKind)) {
+      throw new AppError('VALIDATION_ERROR', `不支持的引擎适配器类型：${adapterKind}`, 400);
+    }
+    const existing = body.engine ? ctx.repo.getDeviceEngine(String(body.engine)) : undefined;
+    const draftCfg: DeviceEngineConfig = {
+      engine: String(body.engine || existing?.engine || 'draft-test'),
+      displayName: String(body.displayName || existing?.displayName || '测试引擎'),
+      adapterKind,
+      providerPreset: body.providerPreset ? String(body.providerPreset) : existing?.providerPreset,
+      baseUrl: body.baseUrl !== undefined ? String(body.baseUrl).trim() || undefined : existing?.baseUrl,
+      apiKey:
+        body.apiKey !== undefined && String(body.apiKey).trim() !== ''
+          ? String(body.apiKey).trim()
+          : existing?.apiKey,
+      binaryOverride:
+        body.binaryOverride !== undefined
+          ? String(body.binaryOverride).trim() || undefined
+          : existing?.binaryOverride,
+      customArgs:
+        body.customArgs !== undefined ? String(body.customArgs).trim() || undefined : existing?.customArgs,
+      defaultModel: String(body.defaultModel || existing?.defaultModel || 'default').trim() || 'default',
+      defaultTimeoutSec: Math.max(15, Number(body.defaultTimeoutSec) || 30),
+      maxConcurrency: 1,
+      supportsStreaming: adapterKind !== 'ocr' && adapterKind !== 'deterministic',
+      enabled: true,
+      source: existing?.source || (adapterKind === 'openai-compatible' ? 'api' : 'custom'),
+      updatedAt: new Date().toISOString(),
+    };
+    const result = await ctx.engines.testEngineConfig(draftCfg);
+    json(200, result);
+  });
+
   // Real smoke test for any configured engine
   router.post('/api/engines/:engine/test', async ({ params, json }) => {
     const eng = decodeURIComponent(params.engine) as EngineType;
@@ -176,6 +241,30 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
   });
 
   // Fetch remote OpenAI-compatible model list (/v1/models)
+  router.post('/api/engines/:engine/refresh-models', async ({ params, json }) => {
+    const engineId = params.engine as EngineType;
+    const existing = ctx.repo.getDeviceEngine(engineId);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `未找到引擎：${engineId}`, 404);
+    }
+    const adapterKind: EngineAdapterKind =
+      existing.adapterKind ||
+      (['antigravity', 'codex', 'ocr', 'deterministic', 'claude-code', 'gemini-cli', 'custom-cli'].includes(
+        existing.engine,
+      )
+        ? (existing.engine as EngineAdapterKind)
+        : 'openai-compatible');
+    const models = await discoverModelsForEngine(adapterKind, existing, { forceRefresh: true });
+    if (models.length > 0) {
+      ctx.repo.upsertDeviceEngine({
+        ...existing,
+        availableModels: models,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    json(200, { ok: true, engine: engineId, models });
+  });
+
   router.post('/api/engines/fetch-models', async ({ readJson, json }) => {
     const body = await readJson();
     const engineId = body.engine ? String(body.engine) : '';
@@ -234,6 +323,15 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       notes: body.notes ? String(body.notes) : existing?.notes || '通过本机自动探索一键接入',
       updatedAt: new Date().toISOString(),
     });
+    const currentPrimary = ctx.repo.getPrimaryEngineId();
+    const currentPrimaryCfg = currentPrimary ? ctx.repo.getDeviceEngine(currentPrimary) : undefined;
+    if (
+      saved.enabled !== false &&
+      saved.engine !== 'deterministic' &&
+      (Boolean(body.setAsPrimary) || !currentPrimaryCfg || currentPrimaryCfg.enabled === false)
+    ) {
+      ctx.repo.setPrimaryEngineId(saved.engine);
+    }
     json(200, sanitizeDeviceConfigForClient(saved));
   });
 }

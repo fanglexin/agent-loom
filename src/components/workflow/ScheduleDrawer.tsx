@@ -2,6 +2,7 @@ import { defineComponent, reactive, ref, watch } from 'vue';
 import type { ScheduleFrequency, WorkflowSchedule } from '../../../shared/types';
 import { schedulesApi } from '../../api/scheduleApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { confirmAction } from '../../utils/confirm';
 import { DirectoryPicker } from '../common/DirectoryPicker';
 
 const WEEKDAYS = [
@@ -138,7 +139,12 @@ export const ScheduleDrawer = defineComponent({
     }
 
     async function removeSchedule(sch: WorkflowSchedule) {
-      if (!window.confirm(`确认删除定时任务「${sch.name}」吗？`)) return;
+      const ok = await confirmAction({
+        title: `确认删除定时任务「${sch.name}」吗？`,
+        content: '删除后将不再按计划自动触发该流程。',
+        okText: '确认删除',
+      });
+      if (!ok) return;
       await schedulesApi.remove(sch.id);
       await Promise.all([store.refreshSchedules(), store.refreshStorage()]);
       store.showToast(`已删除定时任务「${sch.name}」`);

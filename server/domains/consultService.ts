@@ -129,6 +129,7 @@ export async function askConsultSpecialist(
   let rawOutput = '';
   let nativeThinking = '';
   let durationMs = 0;
+  let actualEngine = sp.engine;
 
   if (params.dryRun) {
     const t0 = Date.now();
@@ -146,17 +147,18 @@ export async function askConsultSpecialist(
       effectiveRepo && fs.existsSync(effectiveRepo)
         ? effectiveRepo
         : repo.paths.projectRoot;
-    const deviceConfig = repo.getDeviceEngine(sp.engine);
+    const resolved = await engines.resolveExecutionEngine(sp.engine, repo);
+    actualEngine = resolved.engine;
+    const deviceConfig = resolved.config;
     const thinkSplitter = new StreamingThinkSplitter();
     const res = await engines.execute(
       {
-        engine: sp.engine,
+        engine: resolved.engine,
         model: sp.model,
         effort: sp.effort,
         sandbox: session.sandbox,
         prompt: fullPrompt,
         cwd,
-        timeoutMs: (deviceConfig?.defaultTimeoutSec || 300) * 1000,
       },
       {
         onTrace: (event) => emit('consult:trace', { sessionId: session.id, event }),
@@ -216,7 +218,7 @@ export async function askConsultSpecialist(
     thinking: parsed.thinking,
     handoff: parsed.handoff,
     resourceRequest: parsed.resourceRequest,
-    engine: sp.engine,
+    engine: actualEngine,
     durationMs,
     artifactId: artifact?.id,
     createdAt: finishedAt,

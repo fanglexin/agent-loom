@@ -23,20 +23,22 @@ export const QuickGenerateRoleModal = defineComponent({
 
     async function runGenerate(dryRun = false) {
       if (idea.value.trim().length < 3) {
-        store.showToast('请用一句话描述你想创建的专家角色');
+        store.showToast('请用一句话描述你想创建的角色 Agent');
         return;
       }
       generating.value = true;
+      const primaryName = store.primaryEngine.value?.displayName || '主 Agent';
       try {
         const res = await genTimer.run(
-          dryRun ? '秒速模板生成角色' : 'AGY 智能生成角色',
-          (signal) => specialistsApi.generateWithAgy(idea.value.trim(), dryRun, signal),
+          dryRun ? '秒速模板生成角色' : `${primaryName} 智能生成角色`,
+          (signal) => specialistsApi.generateRole(idea.value.trim(), { dryRun }, signal),
         );
         draft.value = res.draft;
+        const usedLabel = res.usedEngine ? store.formatEngineLabel(res.usedEngine) : primaryName;
         store.showToast(
           res.usedFallback
             ? '已按标准契约快速生成角色草案（可微调后创建）'
-            : `✨ 本地 AGY 已生成完整标准角色草案（耗时 ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s）`,
+            : `✨ ${usedLabel} 已生成完整标准角色草案（耗时 ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s）`,
         );
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
@@ -60,8 +62,8 @@ export const QuickGenerateRoleModal = defineComponent({
           tagline: draft.value.tagline,
           specialtyTags: draft.value.specialtyTags,
           color: draft.value.color,
-          engine: directHire ? 'antigravity' : undefined,
-          engineConfigured: directHire,
+          engine: 'primary',
+          engineConfigured: true,
           hireStatus: directHire ? 'hired' : 'candidate',
           boundSkills: draft.value.boundSkills,
           allowedCapabilities: draft.value.allowedCapabilities,
@@ -96,9 +98,9 @@ export const QuickGenerateRoleModal = defineComponent({
           <div class="modal-card modal-card-lg">
             <div class="drawer-header">
               <div>
-                <div class="drawer-title">✨ 基于 AGY 一句话快速新建专家角色</div>
+                <div class="drawer-title">✨ 一句话快速新建角色 Agent</div>
                 <div class="drawer-sub">
-                  新建阶段专注定义角色与标准产出契约（不绑定引擎），创建完成进入「待面试」后再选挂载引擎并面试上岗
+                  由当前主 Agent（{store.primaryEngine.value?.displayName || '未配置'}）起草；新建角色默认「跟随主 Agent」，支持一键上岗或待面试上岗
                 </div>
               </div>
               <div style="display:flex;gap:6px;">
@@ -131,8 +133,8 @@ export const QuickGenerateRoleModal = defineComponent({
                     onClick={() => runGenerate(false)}
                   >
                     {generating.value
-                      ? `AGY 设计中… ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s`
-                      : '✨ AGY 智能生成标准角色'}
+                      ? `主 Agent 设计中… ${(genTimer.elapsedMs.value / 1000).toFixed(1)}s`
+                      : '✨ 主 Agent 智能生成标准角色'}
                   </button>
                   <button
                     class="btn"
@@ -264,14 +266,14 @@ export const QuickGenerateRoleModal = defineComponent({
                 disabled={!d || saving.value}
                 onClick={() => confirmCreate(false)}
               >
-                {saving.value ? '创建中…' : '创建为待面试'}
+                {saving.value ? '创建中…' : '创建为待面试上岗'}
               </button>
               <button
                 class="btn btn-success"
                 disabled={!d || saving.value}
                 onClick={() => confirmCreate(true)}
               >
-                {saving.value ? '创建中…' : '⚡ 直接创建并录用（跳过面试）'}
+                {saving.value ? '创建中…' : '⚡ 一键上岗（直接录用）'}
               </button>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import type { SpecialistArtifactRecord, SpecialistProfile } from '../../shared/types.js';
+import type { PromptMode, SpecialistArtifactRecord, SpecialistProfile } from '../../shared/types.js';
 import { buildExecutionProtocolInstructions } from '../engines/protocolParser.js';
 import { loadBoundSkillsPromptBlock } from './skillsCatalog.js';
 
@@ -8,6 +8,10 @@ export interface PromptBuildOptions {
   allowPeerReject?: boolean;
   upstreamNodes?: Array<{ nodeId: string; label: string; rejectHint?: string }>;
   includeExecutionProtocol?: boolean;
+  /** 'native' strips heavy boilerplate & XML ceremonies; 'structured' keeps full contract */
+  promptMode?: PromptMode;
+  /** Optional deterministic verification commands to inform the agent upfront */
+  verificationCommands?: string[];
 }
 
 export function composeSpecialistPrompt(
@@ -18,9 +22,56 @@ export function composeSpecialistPrompt(
   const opts: PromptBuildOptions =
     typeof lessonsOrOpts === 'string' ? { injectedLessonsMarkdown: lessonsOrOpts } : lessonsOrOpts;
 
+  const effectiveMode: PromptMode = opts.promptMode || specialist.promptMode || 'structured';
   const displayName = specialist.personaName
     ? `${specialist.personaName} / ${specialist.name}`
     : specialist.name;
+
+  if (effectiveMode === 'native') {
+    const blocks: string[] = [
+      `# ${displayName}（${specialist.roleTitle}）`,
+      specialist.systemPrompt?.trim() || specialist.tagline,
+    ];
+
+    const skillsBlock = loadBoundSkillsPromptBlock(specialist.boundSkills);
+    if (skillsBlock) {
+      blocks.push(skillsBlock);
+    }
+
+    if (opts.verificationCommands && opts.verificationCommands.length > 0) {
+      blocks.push(
+        [
+          '## 确定性验收标准（完成后系统将自动执行以下校验）',
+          ...opts.verificationCommands.map((cmd) => `- \`${cmd}\``),
+          '请直接修改并自行验证上述命令全部通过，无需输出多余套话或固定格式标签。',
+        ].join('\n'),
+      );
+    }
+
+    if (opts.injectedLessonsMarkdown?.trim()) {
+      blocks.push(`## 相关避坑经验\n${opts.injectedLessonsMarkdown}`);
+    }
+
+    if (opts.moduleReferenceArtifacts && opts.moduleReferenceArtifacts.length > 0) {
+      const refs = opts.moduleReferenceArtifacts
+        .slice(0, 2)
+        .map((a) => `- ${a.title}（\`${a.filePath}\`）：${(a.handoffSummary || a.finalContent).slice(0, 320)}`)
+        .join('\n');
+      blocks.push(`## 历史产物参考\n${refs}`);
+    }
+
+    if (opts.allowPeerReject && opts.upstreamNodes && opts.upstreamNodes.length > 0) {
+      const targets = opts.upstreamNodes
+        .map((u) => `\`${u.nodeId}\`(${u.label})`)
+        .join(', ');
+      blocks.push(
+        `## 上游审查提示\n若发现上游存在阻断缺陷，可输出 \`<peer_reject>{"targetNodeId":"...","severity":"blocking","reason":"...","requiredFixes":["..."]}</peer_reject>\` 打回（可选目标：${targets}）。无阻断问题则直接交付。`,
+      );
+    }
+
+    blocks.push(`## 本次任务\n${taskPrompt}`);
+    return blocks.join('\n\n');
+  }
 
   const blocks: string[] = [
     `# 专家身份：${displayName}（${specialist.roleTitle} · v${specialist.version}）`,
@@ -63,6 +114,15 @@ export function composeSpecialistPrompt(
   const skillsBlock = loadBoundSkillsPromptBlock(specialist.boundSkills);
   if (skillsBlock) {
     blocks.push(skillsBlock);
+  }
+
+  if (opts.verificationCommands && opts.verificationCommands.length > 0) {
+    blocks.push(
+      [
+        '## 确定性验收命令（交付后系统将自动运行）',
+        ...opts.verificationCommands.map((cmd) => `- \`${cmd}\``),
+      ].join('\n'),
+    );
   }
 
   if (opts.injectedLessonsMarkdown?.trim()) {

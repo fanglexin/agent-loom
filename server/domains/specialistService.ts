@@ -2,6 +2,7 @@ import type {
   EngineType,
   HireStatus,
   OutputContract,
+  PromptMode,
   ResourceHint,
   SandboxMode,
   SpecialistProfile,
@@ -21,11 +22,12 @@ export interface RecruitSpecialistInput {
   specialtyTags?: string[];
   color?: string;
   engine?: EngineType;
-  /** False when created via AGY quick-create before choosing a mounted engine */
+  /** Optional engine; defaults to 'primary' (follow Primary Agent) */
   engineConfigured?: boolean;
   model?: string;
   effort?: 'low' | 'medium' | 'high';
   sandbox?: SandboxMode;
+  promptMode?: PromptMode;
   defaultWorkingDir?: string;
   boundSkills?: string[];
   benchmarkPolicy?: string;
@@ -56,8 +58,8 @@ export function recruitNewSpecialist(
   const id = repo.getSpecialist(slug) ? `${slug}-${Date.now().toString(36).slice(-4)}` : slug;
 
   const directHired = input.hireStatus === 'hired';
-  const engineConfigured = directHired ? true : input.engineConfigured !== false && Boolean(input.engine);
-  const engine: EngineType = input.engine || 'antigravity';
+  const engine: EngineType = input.engine || 'primary';
+  const engineConfigured = input.engineConfigured !== false;
   const sandbox: SandboxMode =
     engine === 'codex' || engine === 'ocr' ? 'read-only' : input.sandbox || 'workspace-write';
   const benchmark =
@@ -80,10 +82,11 @@ export function recruitNewSpecialist(
     model: input.model?.trim() || 'default',
     effort: input.effort || 'high',
     sandbox,
+    promptMode: input.promptMode === 'structured' ? 'structured' : 'native',
     defaultWorkingDir: input.defaultWorkingDir?.trim() || undefined,
     version: 1,
     hireStatus: input.hireStatus || 'candidate',
-    lockedEngine: directHired,
+    lockedEngine: directHired && engine !== 'primary',
     benchmarkPolicy: benchmark,
     outputContract: input.outputContract || buildDefaultOutputContract({ id, name: cleanName, roleTitle }),
     resourceHints: input.resourceHints || [],
@@ -149,9 +152,19 @@ export function cloneSpecialistVariant(
   const source = repo.getSpecialist(sourceId);
   if (!source) return { ok: false, error: `未找到源专家角色 ${sourceId}` };
 
-  const targetEngine: EngineType =
-    overrides.engine || (source.engine === 'antigravity' ? 'codex' : 'antigravity');
-  const suffix = targetEngine === 'codex' ? 'codex' : targetEngine === 'antigravity' ? 'agy' : targetEngine;
+  const enabledAiEngines = repo
+    .listDeviceEngines()
+    .filter((d) => d.enabled !== false && d.engine !== 'deterministic');
+  const altFromEnabled = enabledAiEngines.find((d) => d.engine !== source.engine)?.engine;
+  const targetEngine: EngineType = overrides.engine || altFromEnabled || 'primary';
+  const suffix =
+    targetEngine === 'primary'
+      ? 'alt'
+      : targetEngine === 'codex'
+        ? 'codex'
+        : targetEngine === 'antigravity'
+          ? 'agy'
+          : targetEngine;
   let newId = `${source.id}-${suffix}`;
   if (repo.getSpecialist(newId)) {
     newId = `${source.id}-${suffix}-${Date.now().toString(36).slice(-3)}`;
@@ -221,14 +234,14 @@ export function directHireSpecialist(
   const existing = repo.getSpecialist(specialistId);
   if (!existing) return { ok: false, error: `未找到专家角色 ${specialistId}` };
 
-  const nextEngine: EngineType = opts.engine || existing.engine || 'antigravity';
+  const nextEngine: EngineType = opts.engine || existing.engine || 'primary';
   const nextSandbox: SandboxMode =
     nextEngine === 'codex' || nextEngine === 'ocr' ? 'read-only' : existing.sandbox || 'workspace-write';
   const nextModel = opts.model?.trim() || existing.model || 'default';
 
   const updated = repo.updateSpecialist(specialistId, {
     hireStatus: 'hired',
-    lockedEngine: true,
+    lockedEngine: nextEngine !== 'primary',
     engine: nextEngine,
     engineConfigured: true,
     model: nextModel,
@@ -253,6 +266,13 @@ export function removeSpecialistRole(
 
   const deleted = repo.deleteSpecialist(specialistId);
   if (!deleted) return { ok: false, removedNodes: 0, error: '删除角色失败' };
+
+  // Dismiss stale pending corrections belonging to the removed specialist
+  for (const cor of repo.listCorrections('pending')) {
+    if (cor.specialistId === specialistId) {
+      repo.updateCorrection(cor.id, { status: 'dismissed' });
+    }
+  }
 
   let removedNodes = 0;
   for (const wf of repo.listWorkflows()) {

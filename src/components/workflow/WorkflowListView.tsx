@@ -1,19 +1,25 @@
+import { Button, Input, Modal, Select } from 'ant-design-vue';
 import { computed, defineComponent, reactive, ref } from 'vue';
 import type { DagWorkflow, WorkflowRunRecord } from '../../../shared/types';
 import { workflowsApi } from '../../api/workflowsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { confirmAction } from '../../utils/confirm';
+import { QuickGenerateWorkflowModal } from './QuickGenerateWorkflowModal';
 
 type ListFilter = 'all' | 'action' | 'running' | 'idle';
 
 interface WorkflowCardMeta {
   wf: DagWorkflow;
   latestRun: WorkflowRunRecord | null;
+  activeRunsCount: number;
   kind: 'waiting_input' | 'waiting_approval' | 'arbitration' | 'running' | 'passed' | 'failed' | 'idle';
   badgeLabel: string;
   badgeClass: string;
   promptBanner: string;
   ctaLabel: string;
   focusNodeId?: string;
+  focusRunId?: string;
+  openMode: 'edit' | 'run';
 }
 
 export const WorkflowListView = defineComponent({
@@ -22,6 +28,7 @@ export const WorkflowListView = defineComponent({
     const store = useGuildStore();
     const filter = ref<ListFilter>('all');
     const modalOpen = ref(false);
+    const quickGenOpen = ref(false);
     const editingWfId = ref<string | null>(null);
     const saving = ref(false);
     const wfForm = reactive({
@@ -34,52 +41,74 @@ export const WorkflowListView = defineComponent({
 
     const cards = computed<WorkflowCardMeta[]>(() => {
       return store.workflows.value.map((wf) => {
-        const latestRun = store.runs.value.find((r) => r.workflowId === wf.id) || null;
-        if (latestRun?.status === 'waiting_input' && latestRun.pendingApprovalNodeId) {
-          const n = latestRun.nodes[latestRun.pendingApprovalNodeId];
+        const wfRuns = store.runs.value.filter((r) => r.workflowId === wf.id);
+        const latestRun = wfRuns[0] || null;
+        const waitingInputRun = wfRuns.find((r) => r.status === 'waiting_input' && r.pendingApprovalNodeId);
+        const waitingApprovalRun = wfRuns.find((r) => r.status === 'waiting_approval' && r.pendingApprovalNodeId);
+        const runningRuns = wfRuns.filter((r) => r.status === 'running');
+        const activeRunsCount = wfRuns.filter(
+          (r) => r.status === 'running' || r.status === 'waiting_approval' || r.status === 'waiting_input',
+        ).length;
+        const otherActiveSuffix = activeRunsCount > 1 ? ` · 另有 ${activeRunsCount - 1} 条进行中` : '';
+
+        if (waitingInputRun && waitingInputRun.pendingApprovalNodeId) {
+          const n = waitingInputRun.nodes[waitingInputRun.pendingApprovalNodeId];
           const itemCount = n?.pendingResourceRequest?.items?.length || 1;
           return {
             wf,
-            latestRun,
+            latestRun: waitingInputRun,
+            activeRunsCount,
             kind: 'waiting_input',
-            badgeLabel: '🙋 待补充资源',
+            badgeLabel: `🙋 待补充资源${otherActiveSuffix}`,
             badgeClass: 'pill-checkpoint',
             promptBanner: `「${n?.label || '专家'}」请求你补充 ${itemCount} 项外部资源：${n?.pendingResourceRequest?.reason || ''}`,
             ctaLabel: '去补充资源 →',
-            focusNodeId: latestRun.pendingApprovalNodeId,
+            focusNodeId: waitingInputRun.pendingApprovalNodeId,
+            focusRunId: waitingInputRun.id,
+            openMode: 'run',
           };
         }
-        if (latestRun?.status === 'waiting_approval' && latestRun.pendingApprovalNodeId) {
-          const n = latestRun.nodes[latestRun.pendingApprovalNodeId];
+        if (waitingApprovalRun && waitingApprovalRun.pendingApprovalNodeId) {
+          const n = waitingApprovalRun.nodes[waitingApprovalRun.pendingApprovalNodeId];
           const isArb = Boolean(n?.humanFeedback?.includes('返工已达上限'));
           return {
             wf,
-            latestRun,
+            latestRun: waitingApprovalRun,
+            activeRunsCount,
             kind: isArb ? 'arbitration' : 'waiting_approval',
-            badgeLabel: isArb ? '⚠️ 互审打回待仲裁' : '⚑ 待审校把关',
+            badgeLabel: `${isArb ? '⚠️ 互审打回待仲裁' : '⚑ 待审校把关'}${otherActiveSuffix}`,
             badgeClass: isArb ? 'pill-rejected' : 'pill-checkpoint',
             promptBanner: isArb
               ? n?.humanFeedback || '专家互审达到返工上限，等待你拍板仲裁'
               : `「${n?.label || '关键节点'}」已产出结果，等你审校/调优定稿后流转下一步`,
             ctaLabel: isArb ? '去拍板仲裁 →' : '去审校把关 →',
-            focusNodeId: latestRun.pendingApprovalNodeId,
+            focusNodeId: waitingApprovalRun.pendingApprovalNodeId,
+            focusRunId: waitingApprovalRun.id,
+            openMode: 'run',
           };
         }
-        if (latestRun?.status === 'running') {
-          const nodes = Object.values(latestRun.nodes);
+        if (runningRuns.length > 0) {
+          const primaryRunning = runningRuns[0];
+          const nodes = Object.values(primaryRunning.nodes);
           const runningNode = nodes.find((n) => n.status === 'running');
           const doneCount = nodes.filter((n) => n.status === 'passed' || n.status === 'degraded').length;
           return {
             wf,
-            latestRun,
+            latestRun: primaryRunning,
+            activeRunsCount,
             kind: 'running',
-            badgeLabel: `● 执行中 ${doneCount}/${nodes.length}`,
+            badgeLabel:
+              runningRuns.length > 1
+                ? `● ${runningRuns.length} 条并行执行中`
+                : `● 执行中 ${doneCount}/${nodes.length}`,
             badgeClass: 'pill-candidate',
             promptBanner: runningNode
               ? `当前正在执行「${runningNode.label}」（${runningNode.engine}）…`
               : '流程执行中…',
-            ctaLabel: '查看实时进度 →',
+            ctaLabel: '进入运行工作台 →',
             focusNodeId: runningNode?.nodeId,
+            focusRunId: primaryRunning.id,
+            openMode: 'run',
           };
         }
         if (latestRun?.status === 'failed') {
@@ -87,6 +116,7 @@ export const WorkflowListView = defineComponent({
           return {
             wf,
             latestRun,
+            activeRunsCount: 0,
             kind: 'failed',
             badgeLabel: '上次执行失败',
             badgeClass: 'pill-rejected',
@@ -95,29 +125,39 @@ export const WorkflowListView = defineComponent({
               : '上次运行失败，点击查看详情',
             ctaLabel: '排查或重跑 →',
             focusNodeId: failedNode?.nodeId || '__START__',
+            focusRunId: latestRun.id,
+            openMode: 'run',
           };
         }
         if (latestRun?.status === 'passed') {
           return {
             wf,
             latestRun,
+            activeRunsCount: 0,
             kind: 'passed',
             badgeLabel: '✅ 上次已通过',
             badgeClass: 'pill-hired',
             promptBanner: `最近任务：${latestRun.requirement.slice(0, 72)}`,
-            ctaLabel: '进入流程 / 发新需求 →',
+            ctaLabel: '进入运行 / 发新需求 →',
             focusNodeId: '__START__',
+            focusRunId: latestRun.id,
+            openMode: 'run',
           };
         }
         return {
           wf,
           latestRun,
+          activeRunsCount: 0,
           kind: 'idle',
           badgeLabel: '待发起需求',
           badgeClass: 'pill-soft',
-          promptBanner: '点击进入流程，在画布「需求输入起点」填写本次任务即可启动执行',
-          ctaLabel: '进入流程 / 发需求 →',
+          promptBanner:
+            wf.nodes.length > 0
+              ? '点击进入运行工作台发起需求，或切到编排模式调整拓扑'
+              : '点击进入流程编排，添加专家角色并连线后即可启动',
+          ctaLabel: wf.nodes.length > 0 ? '进入流程 / 发需求 →' : '进入流程编排 →',
           focusNodeId: '__START__',
+          openMode: wf.nodes.length > 0 ? 'run' : 'edit',
         };
       });
     });
@@ -203,7 +243,12 @@ export const WorkflowListView = defineComponent({
 
     async function handleDelete(wf: DagWorkflow, e: Event) {
       e.stopPropagation();
-      if (!window.confirm(`确认删除任务流程「${wf.name}」吗？（不会删除历史已归档产物）`)) return;
+      const ok = await confirmAction({
+        title: `确认删除任务流程「${wf.name}」吗？`,
+        content: '删除流程配置后不可恢复（历史已归档的产物文件不会被删除）。',
+        okText: '确认删除',
+      });
+      if (!ok) return;
       await workflowsApi.remove(wf.id);
       await store.refreshWorkflows();
       store.showToast(`已删除流程「${wf.name}」`);
@@ -219,18 +264,23 @@ export const WorkflowListView = defineComponent({
             </p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn" onClick={() => (store.scheduleDrawerOpen.value = true)}>
+            <Button onClick={() => (store.scheduleDrawerOpen.value = true)}>
               ⏰ 定时任务
               {store.schedules.value.length > 0 && (
-                <span class="nav-badge tabular">{store.schedules.value.length}</span>
+                <span class="nav-badge tabular" style="margin-left:5px;">
+                  {store.schedules.value.length}
+                </span>
               )}
-            </button>
-            <button class="btn" onClick={() => store.openConsultDrawer()}>
+            </Button>
+            <Button onClick={() => store.openConsultDrawer()}>
               💬 找单个专家提问
-            </button>
-            <button class="btn btn-primary" onClick={openCreateModal}>
-              + 新建任务流程
-            </button>
+            </Button>
+            <Button type="primary" onClick={() => (quickGenOpen.value = true)}>
+              ✨ 一句话生成流程
+            </Button>
+            <Button onClick={openCreateModal}>
+              + 手动新建空白流程
+            </Button>
           </div>
         </div>
 
@@ -298,7 +348,12 @@ export const WorkflowListView = defineComponent({
                 <article
                   key={wf.id}
                   class={`wf-card ${isUrgent ? 'is-urgent' : ''}`}
-                  onClick={() => store.openWorkflowDetail(wf.id, meta.focusNodeId)}
+                  onClick={() =>
+                    store.openWorkflowDetail(wf.id, meta.focusNodeId, {
+                      runId: meta.focusRunId,
+                      mode: meta.openMode,
+                    })
+                  }
                 >
                   <div class="wf-card-top">
                     <div style="min-width:0;flex:1;">
@@ -314,20 +369,21 @@ export const WorkflowListView = defineComponent({
                       </p>
                     </div>
                     <div class="wf-card-mini-ops">
-                      <button
-                        class="btn btn-sm"
+                      <Button
+                        size="small"
                         title="编辑流程标题与描述"
-                        onClick={(e) => openEditModal(wf, e)}
+                        onClick={(e: Event) => openEditModal(wf, e)}
                       >
                         编辑
-                      </button>
-                      <button
-                        class="btn btn-sm btn-danger"
+                      </Button>
+                      <Button
+                        size="small"
+                        danger
                         title="删除流程"
-                        onClick={(e) => handleDelete(wf, e)}
+                        onClick={(e: Event) => handleDelete(wf, e)}
                       >
                         删除
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -359,15 +415,19 @@ export const WorkflowListView = defineComponent({
                       </span>
                     </div>
 
-                    <button
-                      class={`btn btn-sm ${isUrgent ? 'btn-warning' : 'btn-primary'}`}
-                      onClick={(e) => {
+                    <Button
+                      size="small"
+                      type="primary"
+                      onClick={(e: Event) => {
                         e.stopPropagation();
-                        store.openWorkflowDetail(wf.id, meta.focusNodeId);
+                        store.openWorkflowDetail(wf.id, meta.focusNodeId, {
+                          runId: meta.focusRunId,
+                          mode: meta.openMode,
+                        });
                       }}
                     >
                       {meta.ctaLabel}
-                    </button>
+                    </Button>
                   </div>
                 </article>
               );
@@ -375,73 +435,57 @@ export const WorkflowListView = defineComponent({
           </div>
         )}
 
-        {/* Create / Edit Workflow Modal (Title + Description) */}
-        {modalOpen.value && (
-          <div
-            class="modal-backdrop"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) modalOpen.value = false;
-            }}
-          >
-            <div class="modal-card" style="max-width:520px;">
-              <div class="drawer-header">
-                <div>
-                  <div class="drawer-title">
-                    {editingWfId.value ? '编辑任务流程信息' : '新建任务流程'}
-                  </div>
-                  <div class="drawer-sub">为这条流程设置清晰的标题与业务用途描述，方便列表快速识别</div>
-                </div>
-                <button class="btn btn-sm" onClick={() => (modalOpen.value = false)}>
-                  取消
-                </button>
-              </div>
-              <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
-                <label class="field-mini">
-                  <span>流程标题 *</span>
-                  <input
-                    class="input"
-                    value={wfForm.name}
-                    placeholder="例如：核心功能研发与红队验收流程 / 竞品调研与架构方案流"
-                    onInput={(e) => (wfForm.name = (e.target as HTMLInputElement).value)}
-                  />
-                </label>
-                <label class="field-mini">
-                  <span>流程描述</span>
-                  <textarea
-                    class="textarea"
-                    rows={3}
-                    value={wfForm.description}
-                    placeholder="说明这条流程负责什么场景、关键交付物是什么、哪些环节需要人工把关"
-                    onInput={(e) => (wfForm.description = (e.target as HTMLTextAreaElement).value)}
-                  />
-                </label>
-                <label class="field-mini">
-                  <span>发起入口模式</span>
-                  <select
-                    class="select"
-                    value={wfForm.entryMode}
-                    onChange={(e) =>
-                      (wfForm.entryMode = (e.target as HTMLSelectElement).value as
-                        | 'requirement_composer'
-                        | 'direct_role')
-                    }
-                  >
-                    <option value="requirement_composer">📌 需求发起台模式（每次先输入任务需求再启动）</option>
-                    <option value="direct_role">🎯 直接由首节点角色发起（免需求发起台，适合固定角色/巡检/直发任务）</option>
-                  </select>
-                </label>
-              </div>
-              <div class="modal-footer">
-                <button class="btn" onClick={() => (modalOpen.value = false)}>
-                  取消
-                </button>
-                <button class="btn btn-primary" disabled={saving.value} onClick={saveModal}>
-                  {saving.value ? '保存中…' : editingWfId.value ? '保存修改' : '创建并进入编排'}
-                </button>
-              </div>
+        {/* Create / Edit Workflow Modal (Ant Design Vue) */}
+        <Modal
+          open={modalOpen.value}
+          title={editingWfId.value ? '编辑任务流程信息' : '新建任务流程'}
+          width={520}
+          centered
+          confirmLoading={saving.value}
+          okText={editingWfId.value ? '保存修改' : '创建并进入编排'}
+          cancelText="取消"
+          onOk={saveModal}
+          onCancel={() => (modalOpen.value = false)}
+        >
+          <div style="display:flex;flex-direction:column;gap:12px;padding-top:6px;">
+            <div class="field-mini">
+              <span>流程标题 *</span>
+              <Input
+                value={wfForm.name}
+                placeholder="例如：核心功能研发与红队验收流程 / 竞品调研与架构方案流"
+                onUpdate:value={(v: string) => (wfForm.name = v)}
+              />
+            </div>
+            <div class="field-mini">
+              <span>流程描述</span>
+              <Input.TextArea
+                rows={3}
+                value={wfForm.description}
+                placeholder="说明这条流程负责什么场景、关键交付物是什么、哪些环节需要人工把关"
+                onUpdate:value={(v: string) => (wfForm.description = v)}
+              />
+            </div>
+            <div class="field-mini">
+              <span>发起入口模式</span>
+              <Select
+                style="width:100%;"
+                value={wfForm.entryMode}
+                onUpdate:value={(v: unknown) =>
+                  (wfForm.entryMode = v === 'direct_role' ? 'direct_role' : 'requirement_composer')
+                }
+                options={[
+                  { value: 'requirement_composer', label: '📌 需求发起台模式（每次先输入任务需求再启动）' },
+                  { value: 'direct_role', label: '🎯 直接由首节点角色发起（免需求发起台，适合固定角色/巡检/直发任务）' },
+                ]}
+              />
             </div>
           </div>
-        )}
+        </Modal>
+
+        <QuickGenerateWorkflowModal
+          open={quickGenOpen.value}
+          onClose={() => (quickGenOpen.value = false)}
+        />
       </div>
     );
   },

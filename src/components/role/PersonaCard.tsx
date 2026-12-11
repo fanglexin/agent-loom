@@ -1,4 +1,6 @@
+import { Select } from 'ant-design-vue';
 import { computed, defineComponent, ref } from 'vue';
+import { getEngineModelOptions } from '../../../shared/modelPresets';
 import type { EngineType, SpecialistProfile } from '../../../shared/types';
 import { specialistsApi } from '../../api/specialistsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
@@ -21,20 +23,49 @@ export const PersonaCard = defineComponent({
   setup(props, { emit }) {
     const store = useGuildStore();
     const switchingEngine = ref(false);
+    const switchingModel = ref(false);
+
+    const effectiveEngineInfo = computed(() => {
+      const engId = props.specialist.engine;
+      if (!engId || engId === 'primary') return store.primaryEngine.value;
+      return store.toolchain.value?.engines.find((e) => e.engine === engId) || null;
+    });
+
+    const modelOptions = computed(() => getEngineModelOptions(effectiveEngineInfo.value, true));
+
+    async function quickSwitchModel(nextModel: string) {
+      const clean = (nextModel || '').trim() || 'default';
+      if (clean === (props.specialist.model || 'default')) return;
+      switchingModel.value = true;
+      try {
+        await specialistsApi.update(props.specialist.id, { model: clean });
+        await store.refreshSpecialists();
+        store.showToast(
+          `已将「${props.specialist.personaName || props.specialist.name}」模型切换为 ${clean}`,
+        );
+      } catch (err) {
+        store.showToast(`切换模型失败：${(err as Error).message}`);
+      } finally {
+        switchingModel.value = false;
+      }
+    }
 
     async function quickSwitchEngine(nextEngine: EngineType) {
       if (!nextEngine || nextEngine === props.specialist.engine) return;
       switchingEngine.value = true;
       try {
-        const engInfo = store.toolchain.value?.engines.find((e) => e.engine === nextEngine);
+        const engInfo =
+          nextEngine === 'primary'
+            ? null
+            : store.toolchain.value?.engines.find((e) => e.engine === nextEngine);
         await specialistsApi.update(props.specialist.id, {
           engine: nextEngine,
           engineConfigured: true,
-          model: engInfo?.config.defaultModel || 'default',
+          model: nextEngine === 'primary' ? 'default' : engInfo?.config.defaultModel || 'default',
         });
         await store.refreshSpecialists();
         store.showToast(
-          `已将「${props.specialist.personaName || props.specialist.name}」切换至 ${engInfo?.displayName || nextEngine}`,
+          `已将「${props.specialist.personaName || props.specialist.name}」切换至 ${store.formatEngineLabel(nextEngine)}`,
         );
       } catch (err) {
         store.showToast(`切换引擎失败：${(err as Error).message}`);
@@ -98,22 +129,45 @@ export const PersonaCard = defineComponent({
                 <div class="role-engine-quick-switch">
                   <select
                     class="select"
-                    style="padding:2px 6px;font-size:11.5px;max-width:165px;"
+                    style="padding:2px 6px;font-size:11.5px;max-width:185px;"
                     disabled={switchingEngine.value}
-                    value={sp.engine}
-                    title="可直接在此快速切换该角色使用的引擎（API 或本地 CLI）"
+                    value={sp.engine || 'primary'}
+                    title="默认跟随主 Agent，也可随时单独指定任意已接入引擎（API 或本地 CLI）"
                     onChange={(e) => void quickSwitchEngine((e.target as HTMLSelectElement).value as EngineType)}
                   >
+                    <option value="primary">
+                      ★ 跟随主 Agent{store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
+                    </option>
                     {(store.toolchain.value?.engines || []).map((eng) => (
                       <option key={eng.engine} value={eng.engine}>
                         {eng.available ? '● ' : '○ '}
                         {eng.displayName}
                       </option>
                     ))}
-                    {!(store.toolchain.value?.engines || []).some((e) => e.engine === sp.engine) && (
-                      <option value={sp.engine}>{sp.engine}</option>
-                    )}
+                    {sp.engine &&
+                      sp.engine !== 'primary' &&
+                      !(store.toolchain.value?.engines || []).some((e) => e.engine === sp.engine) && (
+                        <option value={sp.engine}>{sp.engine}</option>
+                      )}
                   </select>
+                </div>
+              </div>
+              <div class="spec-row">
+                <span class="spec-k">使用模型</span>
+                <div style="flex:1;min-width:0;max-width:210px;">
+                  <Select
+                    size="small"
+                    showSearch
+                    dropdownMatchSelectWidth={false}
+                    style="width:100%;"
+                    value={sp.model || 'default'}
+                    options={modelOptions.value}
+                    loading={switchingModel.value}
+                    disabled={switchingModel.value}
+                    onUpdate:value={(v: unknown) => {
+                      void quickSwitchModel(String(v ?? 'default'));
+                    }}
+                  />
                 </div>
               </div>
               <div class="spec-row">
@@ -181,20 +235,20 @@ export const PersonaCard = defineComponent({
                 💬 提问
               </button>
               <button class="btn btn-sm btn-accent" onClick={() => emit('interview', sp)}>
-                去面试
+                面试上岗
               </button>
               {sp.hireStatus !== 'hired' && (
                 <button
                   class="btn btn-sm btn-success"
-                  title="跳过面试考核流程，直接正式录用上岗"
+                  title="跳过面试考核流程，一键正式上岗"
                   onClick={() => emit('direct-hire', sp)}
                 >
-                  ✅ 直接录用
+                  ⚡ 一键上岗
                 </button>
               )}
               <button
                 class="btn btn-sm"
-                title="克隆一个挂载不同引擎/侧重点的同岗位变体（如 A1@Codex 与 A2@AGY）"
+                title="克隆一个挂载不同引擎/侧重点的同岗位变体（支持任意已接入引擎）"
                 onClick={() => emit('clone', sp)}
               >
                 克隆变体

@@ -10,6 +10,7 @@
     "dev:studio": "vite --port 4311",
     "start": "tsx server/index.ts",
     "build": "vite build",
+    "build:server": "node scripts/build-server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

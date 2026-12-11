@@ -64,7 +64,7 @@ export class ClaudeCodeAdapter implements IEngineAdapter {
     const proc = await spawnManagedProcess(bin, args, {
       cwd: req.cwd,
       stdinText: req.prompt,
-      timeoutMs: req.timeoutMs ?? 240_000,
+      timeoutMs: req.timeoutMs,
       signal: req.signal,
       onStdoutLine: (line) => {
         const trimmed = line.trim();
@@ -193,7 +193,7 @@ export class GeminiCliAdapter implements IEngineAdapter {
 
     const proc = await spawnManagedProcess(bin, args, {
       cwd: req.cwd,
-      timeoutMs: req.timeoutMs ?? 240_000,
+      timeoutMs: req.timeoutMs,
       signal: req.signal,
       onStdoutLine: (line) => {
         const chunk = `${line}\n`;
@@ -293,7 +293,7 @@ export class CustomCliAdapter implements IEngineAdapter {
     const proc = await spawnManagedProcess(bin, tokens, {
       cwd: req.cwd,
       stdinText: usesPromptArg ? undefined : req.prompt,
-      timeoutMs: req.timeoutMs ?? 240_000,
+      timeoutMs: req.timeoutMs,
       signal: req.signal,
       onStdoutLine: (line) => {
         const chunk = `${line}\n`;

@@ -6,8 +6,10 @@ import type {
   NodeRunRecord,
   PeerRejectLogEntry,
   PeerRejectPayload,
+  PromptMode,
   ResourceRequestPayload,
   SpecialistArtifactRecord,
+  VerificationConfig,
   WorkflowRunRecord,
 } from '../../shared/types.js';
 import { parseSpecialistOutput } from '../engines/protocolParser.js';
@@ -15,6 +17,13 @@ import type { EngineRegistry } from '../engines/registry.js';
 import { StreamingThinkSplitter } from '../engines/streamTagSplitter.js';
 import type { ArchiveVault } from '../storage/archiveVault.js';
 import { AppError, type IGuildRepository } from '../storage/repository.js';
+import {
+  buildAutoFixDirective,
+  evaluateHarnessSignalForLearning,
+  executeVerificationRound,
+  normalizeVerificationConfig,
+  resolveEffectiveVerification,
+} from './harnessService.js';
 import {
   enqueueCorrection,
   formatLessonsForPrompt,
@@ -466,18 +475,18 @@ export async function refineNodeSummaryWithAi(
     '请用 <answer>...</answer> 输出调优后的完整 Markdown 定稿，并在末尾用 <handoff>...</handoff> 输出给下一位专家的交接摘要。',
   ].join('\n\n');
 
+  const resolved = await engines.resolveExecutionEngine('primary', repo);
   const res = await engines.execute(
     {
-      engine: 'antigravity',
-      model: 'default',
+      engine: resolved.engine,
+      model: resolved.config.defaultModel || 'default',
       effort: 'low',
       sandbox: 'read-only',
       prompt,
       cwd: repo.paths.projectRoot,
-      timeoutMs: 90_000,
     },
     {},
-    repo.getDeviceEngine('antigravity'),
+    resolved.config,
   );
   const parsed = parseSpecialistOutput(res.stdout || currentContent, res.thinking);
   return {
@@ -496,6 +505,15 @@ export interface StartRunInput {
   bypassApprovals?: boolean;
   /** Optional: seed upstream handoffs from a prior run (e.g. continuing after human artifact refinement) */
   seedFromRunId?: string;
+  /** v3.3: Prompt mode override ('native' | 'structured') */
+  promptMode?: PromptMode;
+  /** v3.3: Verification harness config override */
+  verification?: VerificationConfig;
+  /** v3.3: Queue priority & batch grouping */
+  priority?: number;
+  parentBatchId?: string;
+  /** v3.3: Reuse a pre-created queued runId when dispatched from TaskQueueService */
+  existingRunId?: string;
 }
 
 export interface PreparedRun {
@@ -558,7 +576,7 @@ export function startDagWorkflow(
     requirement: effectiveRequirement,
   };
 
-  const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const runId = normalizedInput.existingRunId || `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   const artifactsDir = vault.getRunDir(normalizedInput.targetRepo, runId);
   fs.writeFileSync(
     path.join(artifactsDir, '00-requirement.md'),
@@ -575,16 +593,18 @@ export function startDagWorkflow(
       specialistId: n.specialistId,
       moduleKey: resolveNodeModuleKey(workflow.id, n),
       label: n.label,
-      engine: sp?.engine || 'antigravity',
+      engine: sp?.engine || 'primary',
       requireApproval: Boolean(n.requireApproval),
       revisionCount: 0,
       peerRejectHistory: [],
+      verificationRounds: [],
       status: inScope ? 'pending' : 'skipped',
       injectedLessonIds: [],
       outputPreview: '',
     };
   }
 
+  const normalizedVerification = normalizeVerificationConfig(normalizedInput.verification);
   const runRecord: WorkflowRunRecord = {
     id: runId,
     workflowId: workflow.id,
@@ -599,6 +619,11 @@ export function startDagWorkflow(
     artifactsDir,
     nodes: nodeRecords,
     lessonsLearned: 0,
+    priority: normalizedInput.priority || 0,
+    promptMode: normalizedInput.promptMode || workflow.promptMode,
+    verification: normalizedVerification,
+    parentBatchId: normalizedInput.parentBatchId,
+    queueReason: undefined,
   };
   repo.saveRun(runRecord);
   emit('run:start', runRecord);
@@ -817,15 +842,21 @@ async function runSingleNodeExecution(
         ? `当前节点工作目录：${effectiveWorkingDir}${input.targetRepo && input.targetRepo !== effectiveWorkingDir ? `（全局项目参考目录：${input.targetRepo}）` : ''}`
         : '工作区：未指定（通用任务，无特定代码仓限制）';
 
+      const effectivePromptMode: PromptMode =
+        node.promptMode || runRecord.promptMode || workflow.promptMode || sp.promptMode || 'structured';
+      const effectiveVerification = resolveEffectiveVerification(repo, runRecord, workflow, node, effectiveWorkingDir);
+
       const taskPrompt = [
         `原始需求：${input.requirement}`,
         workspaceLine,
-        `当前负责模块标识：${moduleKey}`,
+        effectivePromptMode === 'structured' ? `当前负责模块标识：${moduleKey}` : '',
         node.customInstruction ? `节点补充要求：${node.customInstruction}` : '',
         fanInDirective,
         extraDirective ? `【高优指令 — 必须逐条响应】：\n${extraDirective}` : '',
         upstreamCtx ? `上游专家交接包（严格按连线关系注入）：\n${upstreamCtx}` : '',
-        '请按你的双受众目标结果契约直接交付高质量最终成果，并在末尾附上 <handoff> 下游交接摘要。',
+        effectivePromptMode === 'structured'
+          ? '请按你的双受众目标结果契约直接交付高质量最终成果，并在末尾附上 <handoff> 下游交接摘要。'
+          : '请直接完成任务并给出清晰的结果与变更摘要。',
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -835,20 +866,24 @@ async function runSingleNodeExecution(
         moduleReferenceArtifacts: moduleRefArtifacts,
         allowPeerReject: rejectCandidates.length > 0,
         upstreamNodes: rejectCandidates,
-        includeExecutionProtocol: true,
+        includeExecutionProtocol: effectivePromptMode === 'structured',
+        promptMode: effectivePromptMode,
+        verificationCommands: effectiveVerification?.commands,
       });
 
-      const deviceConfig = repo.getDeviceEngine(sp.engine);
+      const resolved = await engines.resolveExecutionEngine(sp.engine, repo);
+      const deviceConfig = resolved.config;
+      runRecord.nodes[node.id].engine = resolved.engine;
       const thinkSplitter = new StreamingThinkSplitter();
       const res = await engines.execute(
         {
-          engine: sp.engine,
+          engine: resolved.engine,
           model: sp.model,
           effort: sp.effort,
           sandbox: sp.sandbox,
           prompt: fullPrompt,
           cwd: effectiveWorkingDir && fs.existsSync(effectiveWorkingDir) ? effectiveWorkingDir : process.cwd(),
-          timeoutMs: (node.timeoutSec || deviceConfig?.defaultTimeoutSec || 300) * 1000,
+          timeoutMs: node.timeoutSec && node.timeoutSec > 0 ? node.timeoutSec * 1000 : undefined,
           signal,
         },
         {
@@ -883,7 +918,9 @@ async function runSingleNodeExecution(
       return { status: 'aborted', outputText: '', handoffText: '', resourceRequest: null, peerReject: null };
     }
 
-    const parsed = parseSpecialistOutput(rawStdout, nativeThinking);
+    const effectivePromptModeForParse: PromptMode =
+      node.promptMode || runRecord.promptMode || workflow.promptMode || sp.promptMode || 'structured';
+    const parsed = parseSpecialistOutput(rawStdout, nativeThinking, { promptMode: effectivePromptModeForParse });
     let outputText = parsed.answer || rawStdout;
 
     const scanDir = effectiveWorkingDir || input.targetRepo;
@@ -1078,6 +1115,85 @@ async function runWorkflowGraphAsync(
       // Case B: Peer rejection from reviewer node -> bubble up for subgraph loopback or circuit breaker
       if (outcome.status === 'peer_rejected' && outcome.peerReject) {
         return { finished: false, peerReject: outcome.peerReject };
+      }
+
+      // Case B2: Deterministic Verification Harness + Auto-Fix Loop (v3.3)
+      const effectiveVerification = resolveEffectiveVerification(
+        repo,
+        runRecord,
+        workflow,
+        node,
+        rec.resolvedWorkingDir || input.targetRepo,
+      );
+      if (effectiveVerification?.enabled && input.executionMode === 'live') {
+        const verifyDir = rec.resolvedWorkingDir || input.targetRepo || repo.paths.projectRoot;
+        const roundIndex = (rec.verificationRounds?.length || 0) + 1;
+        rec.status = 'verifying';
+        runRecord.status = 'verifying';
+        repo.saveRun(runRecord);
+        emit('node:update', { runId: runRecord.id, node: rec });
+
+        const verifyRes = await executeVerificationRound(
+          repo,
+          effectiveVerification,
+          verifyDir,
+          roundIndex,
+          signal,
+        );
+        rec.verificationRounds = [...(rec.verificationRounds || []), verifyRes];
+        rec.verificationPassed = verifyRes.passed;
+        runRecord.status = 'running';
+        repo.saveRun(runRecord);
+        emit('node:verify', { runId: runRecord.id, nodeId: node.id, result: verifyRes });
+        emit('node:update', { runId: runRecord.id, node: rec });
+
+        if (!verifyRes.passed) {
+          const maxFix = effectiveVerification.maxAutoFixRounds ?? 3;
+          if (roundIndex <= maxFix && !signal.aborted) {
+            rec.revisionCount = (rec.revisionCount || 0) + 1;
+            directive = buildAutoFixDirective(verifyRes, maxFix);
+            continue;
+          }
+
+          // Exhausted max auto-fix rounds -> evaluate high-signal learning & fail node
+          const evalRes = evaluateHarnessSignalForLearning(repo, {
+            specialistId: node.specialistId,
+            moduleKey: rec.moduleKey,
+            runId: runRecord.id,
+            nodeId: node.id,
+            projectRepo: verifyDir,
+            rounds: rec.verificationRounds,
+            finalPassed: false,
+          });
+          if (evalRes.correction) {
+            emit('correction:created', evalRes.correction);
+          }
+
+          rec.status = 'failed';
+          rec.error = `自动验收未通过（已尝试自动修复 ${maxFix} 轮）：${verifyRes.summary}`;
+          rec.finishedAt = new Date().toISOString();
+          anyBlockingFailure = true;
+          repo.saveRun(runRecord);
+          emit('node:update', { runId: runRecord.id, node: rec });
+          return { finished: false };
+        }
+
+        // Verification passed: if there were earlier failed rounds, run 4-layer high-signal filter
+        if (rec.verificationRounds.some((r) => !r.passed)) {
+          const evalRes = evaluateHarnessSignalForLearning(repo, {
+            specialistId: node.specialistId,
+            moduleKey: rec.moduleKey,
+            runId: runRecord.id,
+            nodeId: node.id,
+            projectRepo: verifyDir,
+            rounds: rec.verificationRounds,
+            finalPassed: true,
+            fixSummary: outcome.handoffText || outcome.outputText.slice(0, 300),
+          });
+          if (evalRes.correction) {
+            emit('correction:created', evalRes.correction);
+          }
+        }
       }
 
       // Case C: Passed (either pause for human approval / refinement OR continue immediately)

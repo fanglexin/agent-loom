@@ -79,6 +79,7 @@ export async function runSpecialistInterview(
   let exitCode = 0;
   let durationMs = 0;
 
+  let effectiveEngine = engine;
   if (opts.dryRun) {
     const t0 = Date.now();
     const dryTrace = (kind: TraceEvent['kind'], summary: string, detail?: string) => {
@@ -116,16 +117,17 @@ export async function runSpecialistInterview(
     dryTrace('result', `演练作答完成（${durationMs}ms）`);
   } else {
     let rawLiveStream = '';
-    const deviceConfig = repo.getDeviceEngine(engine);
+    const resolved = await engines.resolveExecutionEngine(engine, repo);
+    effectiveEngine = resolved.engine;
+    const deviceConfig = resolved.config;
     const res = await engines.execute(
       {
-        engine,
+        engine: resolved.engine,
         model,
         effort: specialist.effort,
         sandbox: 'read-only',
         prompt: fullPrompt,
         cwd: opts.cwd || process.cwd(),
-        timeoutMs: (deviceConfig?.defaultTimeoutSec || 150) * 1000,
       },
       {
         onTrace: (evt) => emit('interview:trace', { attemptId, specialistId: specialist.id, event: evt }),
@@ -157,7 +159,7 @@ export async function runSpecialistInterview(
     id: attemptId,
     specialistId: specialist.id,
     candidateVersion: specialist.version,
-    engine,
+    engine: effectiveEngine,
     model,
     caseTitle: opts.customPrompt ? '自定义面试题' : chosenCase?.title || '标准面试题',
     prompt: rawPrompt,
@@ -405,18 +407,18 @@ export async function generateInterviewCaseWithChief(
       '{"title":"题目标题","prompt":"完整中文面试题（内置2-3个隐蔽真实生产陷阱）","rubric":["评分红线1","评分红线2","评分红线3","评分红线4"]}',
     ].join('\n');
     const fullPrompt = composeSpecialistPrompt(chief, taskPrompt, '');
+    const resolvedChief = await engines.resolveExecutionEngine(chief.engine, repo);
     const res = await engines.execute(
       {
-        engine: chief.engine,
+        engine: resolvedChief.engine,
         model: chief.model,
         effort: chief.effort,
         sandbox: 'read-only',
         prompt: fullPrompt,
         cwd: params.cwd || process.cwd(),
-        timeoutMs: 90_000,
       },
       {},
-      repo.getDeviceEngine(chief.engine),
+      resolvedChief.config,
     );
     const parsed = extractJsonBlock(res.stdout);
     if (parsed && typeof parsed.prompt === 'string' && parsed.prompt.trim()) {
@@ -515,18 +517,18 @@ export async function evaluateAttemptWithChief(
     ].join('\n\n');
 
     const fullPrompt = composeSpecialistPrompt(chief, taskPrompt, '');
+    const resolvedChief = await engines.resolveExecutionEngine(chief.engine, repo);
     const res = await engines.execute(
       {
-        engine: chief.engine,
+        engine: resolvedChief.engine,
         model: chief.model,
         effort: chief.effort,
         sandbox: 'read-only',
         prompt: fullPrompt,
         cwd: params.cwd || process.cwd(),
-        timeoutMs: 100_000,
       },
       {},
-      repo.getDeviceEngine(chief.engine),
+      resolvedChief.config,
     );
     const parsed = extractJsonBlock(res.stdout);
     const recRaw = String(parsed?.recommendation || '');

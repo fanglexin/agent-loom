@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DagWorkflow } from '../../../shared/types.js';
+import type { DagWorkflow, EngineType, WorkflowCommitInput, WorkflowConfirmedRoleRef } from '../../../shared/types.js';
+import {
+  commitGeneratedWorkflow,
+  planWorkflowDag,
+  planWorkflowRoles,
+} from '../../domains/workflowGeneratorService.js';
 import {
   abortActiveRun,
   refineNodeSummaryWithAi,
@@ -15,6 +20,40 @@ import type { HttpRouter } from '../router.js';
 export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): void {
   router.get('/api/workflows', ({ json }) => {
     json(200, ctx.repo.listWorkflows());
+  });
+
+  // Two-step one-sentence workflow composer (Primary Agent driven, user confirmed)
+  router.post('/api/workflows/plan-roles', async ({ readJson, json }) => {
+    const body = await readJson();
+    const plan = await planWorkflowRoles(ctx.repo, ctx.engines, {
+      idea: String(body.idea || ''),
+      engine: body.engine ? (String(body.engine) as EngineType) : undefined,
+      preferExisting: body.preferExisting !== false,
+      feedback: typeof body.feedback === 'string' ? body.feedback : undefined,
+      dryRun: Boolean(body.dryRun),
+    });
+    json(200, plan);
+  });
+
+  router.post('/api/workflows/plan-dag', async ({ readJson, json }) => {
+    const body = await readJson();
+    const plan = await planWorkflowDag(ctx.repo, ctx.engines, {
+      idea: String(body.idea || ''),
+      confirmedRoles: Array.isArray(body.confirmedRoles)
+        ? (body.confirmedRoles as WorkflowConfirmedRoleRef[])
+        : [],
+      engine: body.engine ? (String(body.engine) as EngineType) : undefined,
+      defaultRequireApproval: body.defaultRequireApproval !== false,
+      feedback: typeof body.feedback === 'string' ? body.feedback : undefined,
+      dryRun: Boolean(body.dryRun),
+    });
+    json(200, plan);
+  });
+
+  router.post('/api/workflows/commit-generated', async ({ readJson, json }) => {
+    const body = await readJson();
+    const result = commitGeneratedWorkflow(ctx.repo, ctx.vault, body as unknown as WorkflowCommitInput);
+    json(201, result);
   });
 
   router.post('/api/workflows', async ({ readJson, json }) => {
@@ -49,8 +88,18 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
     json(200, { ok: true, id: params.id });
   });
 
-  router.get('/api/runs', ({ json }) => {
-    json(200, ctx.repo.listRuns(40));
+  router.get('/api/runs', ({ url, json }) => {
+    const limitParam = Number(url.searchParams.get('limit') || 40);
+    const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, limitParam)) : 40;
+    const workflowId = url.searchParams.get('workflowId') || undefined;
+    const q = url.searchParams.get('q') || undefined;
+    const status = url.searchParams.get('status') || undefined;
+    const includeDryRunParam = url.searchParams.get('includeDryRun');
+    const includeDryRun =
+      includeDryRunParam === null
+        ? true
+        : includeDryRunParam !== '0' && includeDryRunParam !== 'false';
+    json(200, ctx.repo.listRuns({ workflowId, q, status, includeDryRun, limit }));
   });
 
   router.get('/api/workflows/:id/nodes/:nodeId/history', ({ params, url, json }) => {
@@ -86,6 +135,8 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
         executionMode: body.executionMode || 'live',
         bypassApprovals: Boolean(body.bypassApprovals),
         seedFromRunId: body.seedFromRunId ? String(body.seedFromRunId) : undefined,
+        promptMode: body.promptMode === 'native' || body.promptMode === 'structured' ? body.promptMode : undefined,
+        verification: body.verification as any,
       },
       (event, payload) => ctx.sse.broadcast(event, payload),
     );

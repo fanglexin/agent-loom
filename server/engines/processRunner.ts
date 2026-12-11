@@ -51,6 +51,7 @@ export interface ProcessRunOptions {
   stdinText?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  shell?: boolean;
   onStdoutLine?: (line: string) => void;
 }
 
@@ -98,7 +99,7 @@ export function spawnManagedProcess(
   opts: ProcessRunOptions = {},
 ): Promise<ProcessRunResult> {
   const started = Date.now();
-  const timeoutMs = opts.timeoutMs ?? 120_000;
+  const timeoutMs = typeof opts.timeoutMs === 'number' && opts.timeoutMs > 0 ? opts.timeoutMs : 0;
 
   return new Promise((resolve) => {
     if (opts.signal?.aborted) {
@@ -115,10 +116,10 @@ export function spawnManagedProcess(
 
     let realCmd = command;
     let realArgs = args;
-    if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
+    if (!opts.shell && process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
       realCmd = 'cmd.exe';
       realArgs = ['/c', command, ...args];
-    } else if (process.platform === 'win32' && /\.ps1$/i.test(command)) {
+    } else if (!opts.shell && process.platform === 'win32' && /\.ps1$/i.test(command)) {
       realCmd = 'powershell.exe';
       realArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', command, ...args];
     }
@@ -127,6 +128,7 @@ export function spawnManagedProcess(
       cwd: opts.cwd || process.cwd(),
       env: getEnhancedEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
+      shell: Boolean(opts.shell),
       windowsHide: true,
     });
 
@@ -140,7 +142,7 @@ export function spawnManagedProcess(
     const finalize = (exitCode: number) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onAbort);
       if (opts.onStdoutLine && lineBuf.trim()) {
         opts.onStdoutLine(lineBuf);
@@ -164,12 +166,15 @@ export function spawnManagedProcess(
     };
     opts.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stderr += `\nProcess timed out after ${Math.round(timeoutMs / 1000)}s`;
-      killProcessTree(child);
-      finalize(124);
-    }, timeoutMs);
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            stderr += `\nProcess timed out after ${Math.round(timeoutMs / 1000)}s`;
+            killProcessTree(child);
+            finalize(124);
+          }, timeoutMs)
+        : null;
 
     child.stdout.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf-8');

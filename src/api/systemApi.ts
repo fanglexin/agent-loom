@@ -23,6 +23,7 @@ export interface CreateEnginePayload {
   defaultModel?: string;
   defaultTimeoutSec?: number;
   maxConcurrency?: number;
+  setAsPrimary?: boolean;
   notes?: string;
 }
 
@@ -50,11 +51,32 @@ export const systemApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+  testEngineConfig: (payload: Partial<CreateEnginePayload> & { adapterKind: EngineAdapterKind }) =>
+    requestJson<EngineTestResult>('/api/engines/test-config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  setPrimaryEngine: (engine: EngineType) =>
+    requestJson<{ ok: boolean; primaryEngineId: EngineType; toolchain: ToolchainStatus }>(
+      '/api/settings/primary-engine',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ engine }),
+      },
+    ),
   fetchOpenAiModels: (params: { baseUrl?: string; apiKey?: string; engine?: string }) =>
     requestJson<{ ok: boolean; models: string[]; error?: string }>('/api/engines/fetch-models', {
       method: 'POST',
       body: JSON.stringify(params),
     }),
+  refreshEngineModels: (engine: EngineType) =>
+    requestJson<{ ok: boolean; engine: string; models: string[] }>(
+      `/api/engines/${encodeURIComponent(engine)}/refresh-models`,
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
   discoverLocalTools: () =>
     requestJson<{ items: LocalDiscoveryItem[]; scannedAt: string }>('/api/discovery/local'),
   onboardLocalTool: (item: LocalDiscoveryItem, defaultModel?: string) =>

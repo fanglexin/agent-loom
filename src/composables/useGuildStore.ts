@@ -1,3 +1,4 @@
+import { message } from 'ant-design-vue';
 import { computed, reactive, ref } from 'vue';
 import type {
   CorrectionInboxItem,
@@ -6,6 +7,7 @@ import type {
   InstalledSkillInfo,
   LessonRecord,
   LocalDiscoveryItem,
+  MissionQueueSnapshot,
   NodeRunRecord,
   SpecialistProfile,
   StorageInfo,
@@ -16,13 +18,14 @@ import type {
 } from '../../shared/types';
 import { artifactsApi } from '../api/artifactsApi';
 import { memoryApi } from '../api/memoryApi';
+import { missionsApi } from '../api/missionsApi';
 import { schedulesApi } from '../api/scheduleApi';
 import { specialistsApi } from '../api/specialistsApi';
 import { systemApi } from '../api/systemApi';
 import { workflowsApi } from '../api/workflowsApi';
 import { resolveApiUrl } from '../utils/nativeBridge';
 
-export type GuildTab = 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
+export type GuildTab = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
 
 export interface LiveInterviewStreamState {
   active: boolean;
@@ -53,6 +56,13 @@ const corrections = ref<CorrectionInboxItem[]>([]);
 const installedSkills = ref<InstalledSkillInfo[]>([]);
 const artifactCountsBySp = ref<Record<string, number>>({});
 const schedules = ref<WorkflowSchedule[]>([]);
+const missionQueue = ref<MissionQueueSnapshot>({
+  paused: false,
+  queuedCount: 0,
+  runningCount: 0,
+  engineSlots: [],
+  lockedDirectories: [],
+});
 const toolchain = ref<ToolchainStatus | null>(null);
 const localDiscovery = ref<LocalDiscoveryItem[]>([]);
 const storageInfo = ref<StorageInfo | null>(null);
@@ -63,6 +73,8 @@ const activeWorkflowId = ref<string>('');
 const workflowDetailOpen = ref<boolean>(false);
 const pendingRequirementDraft = ref<string>('');
 const focusNodeIdRequest = ref<string>('');
+const focusRunIdRequest = ref<string>('');
+const workflowViewModeRequest = ref<'' | 'edit' | 'run'>('');
 
 const selectedSpecialistId = ref<string>('chief-interviewer');
 const engineDrawerOpen = ref<boolean>(false);
@@ -107,11 +119,9 @@ const consultLiveStream = reactive<{
 const latestReminder = ref<CorrectionInboxItem | null>(null);
 
 export function showToast(msg: string, ms: number = 3200): void {
-  toastMessage.value = msg;
+  toastMessage.value = '';
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastMessage.value = '';
-  }, ms);
+  void message.info({ content: msg, duration: Math.max(1.5, ms / 1000) });
 }
 
 let eventSource: EventSource | null = null;
@@ -134,6 +144,16 @@ export function connectGuildEvents(): void {
   eventSource.addEventListener('run:start', (e) => {
     const run = JSON.parse((e as MessageEvent).data) as WorkflowRunRecord;
     upsertRun(run);
+  });
+
+  eventSource.addEventListener('run:queued', (e) => {
+    const run = JSON.parse((e as MessageEvent).data) as WorkflowRunRecord;
+    upsertRun(run);
+  });
+
+  eventSource.addEventListener('queue:update', (e) => {
+    const snap = JSON.parse((e as MessageEvent).data) as MissionQueueSnapshot;
+    missionQueue.value = snap;
   });
 
   eventSource.addEventListener('node:update', (e) => {
@@ -334,6 +354,14 @@ export async function refreshSchedules(): Promise<void> {
   schedules.value = await schedulesApi.list();
 }
 
+export async function refreshMissionQueue(): Promise<void> {
+  try {
+    missionQueue.value = await missionsApi.getQueue();
+  } catch {
+    // ignore
+  }
+}
+
 export async function bootstrapGuild(): Promise<void> {
   await Promise.all([
     refreshSpecialists(),
@@ -345,6 +373,7 @@ export async function bootstrapGuild(): Promise<void> {
     refreshSkills(),
     refreshArtifactCounts(),
     refreshSchedules(),
+    refreshMissionQueue(),
   ]);
   connectGuildEvents();
 }
@@ -376,15 +405,46 @@ export function useGuildStore() {
   const configurableEngines = computed(() =>
     (toolchain.value?.engines || []).filter((e) => e.engine !== 'deterministic'),
   );
-  const readyEngineCount = computed(
-    () => configurableEngines.value.filter((e) => e.available).length,
+  const availableAiEngines = computed(() =>
+    configurableEngines.value.filter((e) => e.available),
+  );
+  const readyEngineCount = computed(() => availableAiEngines.value.length);
+  const primaryEngineId = computed(() => toolchain.value?.primaryEngineId || null);
+  const primaryEngine = computed(
+    () =>
+      configurableEngines.value.find((e) => e.engine === primaryEngineId.value) ||
+      availableAiEngines.value[0] ||
+      null,
   );
 
-  function openWorkflowDetail(workflowId: string, focusNodeId?: string): void {
+  function formatEngineLabel(engineId?: string | null): string {
+    if (!engineId || engineId === 'primary') {
+      return primaryEngine.value
+        ? `跟随主 Agent · ${primaryEngine.value.displayName}`
+        : '跟随主 Agent';
+    }
+    const found = (toolchain.value?.engines || []).find((e) => e.engine === engineId);
+    return found ? found.displayName : engineId;
+  }
+
+  async function setPrimaryEngine(engineId: string): Promise<void> {
+    const res = await systemApi.setPrimaryEngine(engineId);
+    toolchain.value = res.toolchain;
+    const found = res.toolchain.engines.find((e) => e.engine === engineId);
+    showToast(`已将「${found?.displayName || engineId}」设为全局主 Agent`);
+  }
+
+  function openWorkflowDetail(
+    workflowId: string,
+    focusNodeId?: string,
+    opts?: { runId?: string; mode?: 'edit' | 'run' },
+  ): void {
     activeWorkflowId.value = workflowId;
     workflowDetailOpen.value = true;
     activeTab.value = 'workflow';
     focusNodeIdRequest.value = focusNodeId || '';
+    focusRunIdRequest.value = opts?.runId || '';
+    workflowViewModeRequest.value = opts?.mode || '';
   }
 
   function backToWorkflowList(): void {
@@ -461,17 +521,25 @@ export function useGuildStore() {
     installedSkills,
     artifactCountsBySp,
     schedules,
+    missionQueue,
     toolchain,
     localDiscovery,
     storageInfo,
     sidebarCollapsed,
     configurableEngines,
+    availableAiEngines,
     readyEngineCount,
+    primaryEngineId,
+    primaryEngine,
+    formatEngineLabel,
+    setPrimaryEngine,
     activeWorkflowId,
     activeWorkflow,
     workflowDetailOpen,
     pendingRequirementDraft,
     focusNodeIdRequest,
+    focusRunIdRequest,
+    workflowViewModeRequest,
     selectedSpecialistId,
     selectedSpecialist,
     engineDrawerOpen,
@@ -505,6 +573,7 @@ export function useGuildStore() {
     refreshSkills,
     refreshArtifactCounts,
     refreshSchedules,
+    refreshMissionQueue,
     bootstrapGuild,
   };
 }

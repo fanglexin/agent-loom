@@ -1,4 +1,4 @@
-import type { PeerRejectPayload, ResourceRequestItem, ResourceRequestPayload } from '../../shared/types.js';
+import type { PeerRejectPayload, PromptMode, ResourceRequestItem, ResourceRequestPayload } from '../../shared/types.js';
 import { splitThinkingAndAnswer } from './thinkingParser.js';
 
 export interface ParsedSpecialistOutput {
@@ -80,7 +80,11 @@ function normalizePeerReject(obj: Record<string, unknown> | null): PeerRejectPay
  * Unified fault-tolerant protocol parser separating:
  * <thinking>, <resource_request>, <peer_reject>, <handoff>, and <answer> (deliverable body).
  */
-export function parseSpecialistOutput(rawText: string, nativeThinking: string = ''): ParsedSpecialistOutput {
+export function parseSpecialistOutput(
+  rawText: string,
+  nativeThinking: string = '',
+  opts: { promptMode?: PromptMode } = {},
+): ParsedSpecialistOutput {
   if (!rawText) {
     return {
       thinking: nativeThinking.trim(),
@@ -123,10 +127,16 @@ export function parseSpecialistOutput(rawText: string, nativeThinking: string = 
 
   // 4. Separate <thinking> and <answer>
   const { thinking, answer } = splitThinkingAndAnswer(working, nativeThinking);
+  const finalAnswer = answer || working.trim();
+
+  // In native mode, if no explicit <handoff> tag was emitted, build a concise tail summary automatically
+  if (!handoff && opts.promptMode === 'native' && finalAnswer) {
+    handoff = finalAnswer.length <= 1200 ? finalAnswer : `${finalAnswer.slice(0, 600)}\n...\n${finalAnswer.slice(-500)}`;
+  }
 
   return {
     thinking,
-    answer,
+    answer: finalAnswer,
     handoff,
     resourceRequest,
     peerReject,

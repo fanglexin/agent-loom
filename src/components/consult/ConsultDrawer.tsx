@@ -172,7 +172,7 @@ export const ConsultDrawer = defineComponent({
                     >
                       {store.specialists.value.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.personaName || s.name} ({s.engineConfigured === false ? '待配引擎' : s.engine})
+                          {s.personaName || s.name} ({s.engineConfigured === false ? '待配引擎' : store.formatEngineLabel(s.engine)})
                         </option>
                       ))}
                     </select>

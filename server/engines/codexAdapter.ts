@@ -113,7 +113,7 @@ export class CodexAdapter implements IEngineAdapter {
     const proc = await spawnManagedProcess(codexBin, args, {
       cwd: req.cwd,
       stdinText: req.prompt,
-      timeoutMs: req.timeoutMs ?? 150_000,
+      timeoutMs: req.timeoutMs,
       signal: req.signal,
       onStdoutLine: (line) => {
         const trimmed = line.trim();

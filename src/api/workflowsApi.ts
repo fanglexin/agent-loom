@@ -1,14 +1,59 @@
 import type {
   DagWorkflow,
+  EngineType,
   NodeExecutionHistoryItem,
   NodeRunRecord,
   SpecialistArtifactRecord,
+  SpecialistProfile,
+  WorkflowCommitInput,
+  WorkflowConfirmedRoleRef,
+  WorkflowDagPlan,
+  WorkflowRolePlan,
   WorkflowRunRecord,
 } from '../../shared/types';
 import { requestJson } from './http';
 
 export const workflowsApi = {
   list: () => requestJson<DagWorkflow[]>('/api/workflows'),
+  planRoles: (
+    payload: {
+      idea: string;
+      engine?: EngineType;
+      preferExisting?: boolean;
+      feedback?: string;
+      dryRun?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    requestJson<WorkflowRolePlan>('/api/workflows/plan-roles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  planDag: (
+    payload: {
+      idea: string;
+      confirmedRoles: WorkflowConfirmedRoleRef[];
+      engine?: EngineType;
+      defaultRequireApproval?: boolean;
+      feedback?: string;
+      dryRun?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    requestJson<WorkflowDagPlan>('/api/workflows/plan-dag', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
+  commitGenerated: (payload: WorkflowCommitInput) =>
+    requestJson<{ workflow: DagWorkflow; createdSpecialists: SpecialistProfile[] }>(
+      '/api/workflows/commit-generated',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
   create: (payload: Partial<DagWorkflow>) =>
     requestJson<DagWorkflow>('/api/workflows', {
       method: 'POST',
@@ -23,7 +68,22 @@ export const workflowsApi = {
     requestJson<{ ok: boolean; id: string }>(`/api/workflows/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  listRuns: () => requestJson<WorkflowRunRecord[]>('/api/runs'),
+  listRuns: (opts?: {
+    workflowId?: string;
+    q?: string;
+    status?: string;
+    includeDryRun?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (opts?.workflowId) qs.set('workflowId', opts.workflowId);
+    if (opts?.q?.trim()) qs.set('q', opts.q.trim());
+    if (opts?.status && opts.status !== 'all') qs.set('status', opts.status);
+    if (opts?.includeDryRun !== undefined) qs.set('includeDryRun', opts.includeDryRun ? '1' : '0');
+    if (opts?.limit) qs.set('limit', String(opts.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<WorkflowRunRecord[]>(`/api/runs${suffix}`);
+  },
   listNodeHistory: (
     workflowId: string,
     nodeId: string,

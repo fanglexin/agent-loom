@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const PROJECT_ROOT = path.resolve(__dirname, '../..');
+export const PROJECT_ROOT = process.env.AGENT_GUILD_ROOT
+  ? path.resolve(process.env.AGENT_GUILD_ROOT)
+  : path.resolve(__dirname, '../..');
 
 export interface GuildPaths {
   projectRoot: string;

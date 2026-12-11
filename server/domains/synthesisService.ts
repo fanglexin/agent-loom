@@ -138,18 +138,18 @@ export async function previewInterviewSynthesis(
   ].join('\n\n');
 
   try {
+    const resolved = await engines.resolveExecutionEngine('primary', repo);
     const res = await engines.execute(
       {
-        engine: 'antigravity',
-        model: 'default',
+        engine: resolved.engine,
+        model: resolved.config.defaultModel || 'default',
         effort: 'medium',
         sandbox: 'read-only',
         prompt,
         cwd: repo.paths.projectRoot,
-        timeoutMs: 120_000,
       },
       {},
-      repo.getDeviceEngine('antigravity'),
+      resolved.config,
     );
     const parsed = extractJsonObject(res.stdout);
     if (!parsed || !parsed.nextSystemPrompt) return fallback;

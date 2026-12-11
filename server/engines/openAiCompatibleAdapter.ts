@@ -117,7 +117,7 @@ export class OpenAiCompatibleAdapter implements IEngineAdapter {
     pushTrace('init', `连接 API 接口（model=${model}）`, endpoint);
 
     const controller = new AbortController();
-    const timeoutMs = req.timeoutMs ?? 180_000;
+    const timeoutMs = typeof req.timeoutMs === 'number' && req.timeoutMs > 0 ? req.timeoutMs : 0;
     let timedOut = false;
     let aborted = false;
 
@@ -126,10 +126,13 @@ export class OpenAiCompatibleAdapter implements IEngineAdapter {
       controller.abort();
     };
     req.signal?.addEventListener('abort', onExternalAbort, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : null;
 
     let nativeThinking = '';
     let responseAccum = '';
@@ -332,7 +335,7 @@ export class OpenAiCompatibleAdapter implements IEngineAdapter {
         traceEvents,
       };
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       req.signal?.removeEventListener('abort', onExternalAbort);
     }
   }

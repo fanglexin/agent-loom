@@ -12,8 +12,8 @@ export const InterviewView = defineComponent({
     const store = useGuildStore();
     const selectedCaseId = ref('');
     const customPrompt = ref('');
-    const overrideEngine = ref<EngineType>('antigravity');
-    const pkEngineA = ref<EngineType>('antigravity');
+    const overrideEngine = ref<EngineType>('primary');
+    const pkEngineA = ref<EngineType>('primary');
     const pkEngineB = ref<EngineType>('codex');
     const chiefTopic = ref('');
     const chiefDifficulty = ref<'senior' | 'staff' | 'principal'>('staff');
@@ -25,7 +25,7 @@ export const InterviewView = defineComponent({
 
     const score = ref(86);
     const reviewerNotes = ref('');
-    const switchEngineOnReject = ref<EngineType>('antigravity');
+    const switchEngineOnReject = ref<EngineType>('primary');
     const busyAction = ref('');
     const interviewTimer = useAgentTaskTimer();
 
@@ -308,7 +308,7 @@ export const InterviewView = defineComponent({
                       <div class="roster-sub tabular">
                         <span>{item.name} · v{item.version}</span>
                         <span>
-                          {item.engineConfigured === false ? '待配引擎' : item.engine} · {item.interviewHistory.length} 次
+                          {item.engineConfigured === false ? '待配引擎' : store.formatEngineLabel(item.engine)} · {item.interviewHistory.length} 次
                         </span>
                       </div>
                     </div>
@@ -333,7 +333,9 @@ export const InterviewView = defineComponent({
                           {cur.name} · v{cur.version}
                         </span>
                         <span class="engine-tag">
-                          {cur.engineConfigured === false ? '尚未绑定默认引擎' : `${cur.engine} / ${cur.sandbox}`}
+                          {cur.engineConfigured === false
+                          ? '尚未绑定默认引擎'
+                          : `${store.formatEngineLabel(cur.engine)} / ${cur.sandbox}`}
                         </span>
                       </div>
                       <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
@@ -385,6 +387,9 @@ export const InterviewView = defineComponent({
                       value={overrideEngine.value}
                       onChange={(e) => (overrideEngine.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
+                      <option value="primary">
+                        ★ 跟随主 Agent{store.primaryEngine.value ? `（${store.primaryEngine.value.displayName}）` : ''}
+                      </option>
                       {(store.toolchain.value?.engines || []).map((eng) => (
                         <option key={eng.engine} value={eng.engine}>
                           {eng.available ? '● ' : '○ '}
@@ -422,6 +427,9 @@ export const InterviewView = defineComponent({
                       value={pkEngineA.value}
                       onChange={(e) => (pkEngineA.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
+                      <option value="primary">
+                        ★ 跟随主 Agent{store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
+                      </option>
                       {store.configurableEngines.value.map((eng) => (
                         <option key={eng.engine} value={eng.engine}>
                           {eng.displayName}
@@ -435,6 +443,9 @@ export const InterviewView = defineComponent({
                       value={pkEngineB.value}
                       onChange={(e) => (pkEngineB.value = (e.target as HTMLSelectElement).value as EngineType)}
                     >
+                      <option value="primary">
+                        ★ 跟随主 Agent{store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
+                      </option>
                       {store.configurableEngines.value.map((eng) => (
                         <option key={eng.engine} value={eng.engine}>
                           {eng.displayName}
@@ -663,6 +674,9 @@ export const InterviewView = defineComponent({
                           (switchEngineOnReject.value = (e.target as HTMLSelectElement).value as EngineType)
                         }
                       >
+                        <option value="primary">
+                          ★ 跟随主 Agent{store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
+                        </option>
                         {store.configurableEngines.value.map((eng) => (
                           <option key={eng.engine} value={eng.engine}>
                             {eng.displayName}

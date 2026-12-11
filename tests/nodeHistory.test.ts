@@ -180,4 +180,72 @@ describe('SqliteGuildRepository.listNodeExecutionHistory', () => {
       repo.close();
     }
   });
+
+  it('filters workflow runs by workflowId, keyword q, status, and includeDryRun', () => {
+    const repo = createTempRepo();
+    try {
+      const mkRun = (overrides: Partial<WorkflowRunRecord>): WorkflowRunRecord => ({
+        id: 'run-a',
+        workflowId: 'wf-main',
+        workflowName: '主流程',
+        requirement: '实现登录页双因素认证',
+        targetRepo: 'D:/repo/auth',
+        mode: 'full',
+        executionMode: 'live',
+        status: 'passed',
+        startedAt: '2026-12-08T10:00:00.000Z',
+        finishedAt: '2026-12-08T10:01:00.000Z',
+        artifactsDir: 'D:/repo/runs/run-a',
+        lessonsLearned: 0,
+        nodes: {},
+        ...overrides,
+      });
+
+      repo.saveRun(mkRun({ id: 'run-a', startedAt: '2026-12-08T09:00:00.000Z' }));
+      repo.saveRun(
+        mkRun({
+          id: 'run-b',
+          requirement: '支付回调重试机制',
+          executionMode: 'dry_run',
+          status: 'passed',
+          startedAt: '2026-12-08T10:00:00.000Z',
+        }),
+      );
+      repo.saveRun(
+        mkRun({
+          id: 'run-c',
+          requirement: '支付回调异常排查',
+          status: 'failed',
+          startedAt: '2026-12-08T11:00:00.000Z',
+        }),
+      );
+      repo.saveRun(
+        mkRun({
+          id: 'run-d',
+          workflowId: 'wf-other',
+          requirement: '支付网关改造',
+          status: 'waiting_approval',
+          startedAt: '2026-12-08T12:00:00.000Z',
+        }),
+      );
+
+      expect(repo.listRuns({ workflowId: 'wf-main' }).map((r) => r.id)).toEqual([
+        'run-c',
+        'run-b',
+        'run-a',
+      ]);
+      expect(
+        repo.listRuns({ workflowId: 'wf-main', includeDryRun: false }).map((r) => r.id),
+      ).toEqual(['run-c', 'run-a']);
+      expect(
+        repo.listRuns({ workflowId: 'wf-main', q: '支付回调' }).map((r) => r.id),
+      ).toEqual(['run-c', 'run-b']);
+      expect(
+        repo.listRuns({ workflowId: 'wf-main', status: 'failed_or_aborted' }).map((r) => r.id),
+      ).toEqual(['run-c']);
+      expect(repo.listRuns({ status: 'action' }).map((r) => r.id)).toEqual(['run-d']);
+    } finally {
+      repo.close();
+    }
+  });
 });
