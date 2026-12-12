@@ -191,6 +191,7 @@ export const SynthesizeDrawer = defineComponent({
                 elapsedMs={synthTimer.elapsedMs.value}
                 lastRecord={synthTimer.lastRecord.value}
                 history={synthTimer.history.value}
+                variant="inline"
                 onCancel={synthTimer.cancel}
               />
 

@@ -315,6 +315,20 @@ describe('Primary Agent & Two-Step One-Sentence Workflow Composer', () => {
       expect(setPri.ok).toBe(true);
       expect(setPri.primaryEngineId).toBe(createdEng.engine);
 
+      // 3.5 Recruit a domain specialist so plan-roles can verify matching existing roles
+      const recRes = await fetch(`${base}/api/specialists`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '后端架构师',
+          roleTitle: 'Backend Systems Architect',
+          tagline: '负责权限控制与后台系统架构设计',
+          engine: 'primary',
+          hireStatus: 'hired',
+        }),
+      });
+      expect(recRes.status).toBe(201);
+
       // 4. Step 1: plan-roles (dryRun)
       const rolesRes = await fetch(`${base}/api/workflows/plan-roles`, {
         method: 'POST',

@@ -18,7 +18,8 @@ export const QuickGenerateRoleModal = defineComponent({
     const generating = ref(false);
     const saving = ref(false);
     const draft = ref<GeneratedRoleDraft | null>(null);
-    const showPrompt = ref(false);
+    const allowedText = ref('');
+    const forbiddenText = ref('');
     const genTimer = useAgentTaskTimer();
 
     async function runGenerate(dryRun = false) {
@@ -34,6 +35,8 @@ export const QuickGenerateRoleModal = defineComponent({
           (signal) => specialistsApi.generateRole(idea.value.trim(), { dryRun }, signal),
         );
         draft.value = res.draft;
+        allowedText.value = (res.draft.allowedCapabilities || []).join('\n');
+        forbiddenText.value = (res.draft.forbiddenCapabilities || []).join('\n');
         const usedLabel = res.usedEngine ? store.formatEngineLabel(res.usedEngine) : primaryName;
         store.showToast(
           res.usedFallback
@@ -54,6 +57,11 @@ export const QuickGenerateRoleModal = defineComponent({
     async function confirmCreate(directHire = false) {
       if (!draft.value) return;
       saving.value = true;
+      const splitLines = (txt: string) =>
+        txt
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
       try {
         const created = await specialistsApi.create({
           personaName: draft.value.personaName,
@@ -66,8 +74,8 @@ export const QuickGenerateRoleModal = defineComponent({
           engineConfigured: true,
           hireStatus: directHire ? 'hired' : 'candidate',
           boundSkills: draft.value.boundSkills,
-          allowedCapabilities: draft.value.allowedCapabilities,
-          forbiddenCapabilities: draft.value.forbiddenCapabilities,
+          allowedCapabilities: splitLines(allowedText.value),
+          forbiddenCapabilities: splitLines(forbiddenText.value),
           benchmarkPolicy: draft.value.benchmarkPolicy,
           outputContract: draft.value.outputContract,
           resourceHints: draft.value.resourceHints,
@@ -75,6 +83,8 @@ export const QuickGenerateRoleModal = defineComponent({
           interviewCases: draft.value.interviewCases,
         });
         draft.value = null;
+        allowedText.value = '';
+        forbiddenText.value = '';
         idea.value = '';
         emit('created', created);
       } catch (err) {
@@ -151,6 +161,8 @@ export const QuickGenerateRoleModal = defineComponent({
                     elapsedMs={genTimer.elapsedMs.value}
                     lastRecord={genTimer.lastRecord.value}
                     history={genTimer.history.value}
+                    variant="creation"
+                    skeleton={d ? 'none' : 'role'}
                     onCancel={genTimer.cancel}
                   />
                 </div>
@@ -158,7 +170,7 @@ export const QuickGenerateRoleModal = defineComponent({
 
               {/* Step 2: Clean 4-block Preview (NO engine selector!) */}
               {d && (
-                <div class="quick-gen-preview">
+                <div class="quick-gen-preview alb-draft-reveal">
                   <div class="form-grid-2">
                     <label class="field-mini">
                       <span>专家花名（后期随时可改）</span>
@@ -236,23 +248,38 @@ export const QuickGenerateRoleModal = defineComponent({
                     />
                   </div>
 
-                  <div>
-                    <button
-                      class="btn btn-sm"
-                      onClick={() => (showPrompt.value = !showPrompt.value)}
-                    >
-                      {showPrompt.value ? '收起完整 System Prompt' : '展开查看 / 微调 System Prompt'}
-                    </button>
-                    {showPrompt.value && (
+                  <div class="form-grid-2">
+                    <label class="field-mini">
+                      <span>允许职责（每行一条，可编辑）</span>
                       <textarea
                         class="textarea"
-                        rows={5}
-                        style="margin-top:8px;"
-                        value={d.systemPrompt}
-                        onInput={(e) => (d.systemPrompt = (e.target as HTMLTextAreaElement).value)}
+                        rows={3}
+                        value={allowedText.value}
+                        placeholder="每行输入一条允许职责…"
+                        onInput={(e) => (allowedText.value = (e.target as HTMLTextAreaElement).value)}
                       />
-                    )}
+                    </label>
+                    <label class="field-mini">
+                      <span>禁止红线（每行一条，可编辑）</span>
+                      <textarea
+                        class="textarea"
+                        rows={3}
+                        value={forbiddenText.value}
+                        placeholder="每行输入一条禁止红线…"
+                        onInput={(e) => (forbiddenText.value = (e.target as HTMLTextAreaElement).value)}
+                      />
+                    </label>
                   </div>
+
+                  <label class="field-mini">
+                    <span>系统提示词（System Prompt，可编辑）</span>
+                    <textarea
+                      class="textarea"
+                      rows={5}
+                      value={d.systemPrompt}
+                      onInput={(e) => (d.systemPrompt = (e.target as HTMLTextAreaElement).value)}
+                    />
+                  </label>
                 </div>
               )}
             </div>

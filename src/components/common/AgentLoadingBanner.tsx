@@ -85,12 +85,111 @@ export function useAgentTaskTimer() {
   };
 }
 
-function resolveStageHint(elapsedMs: number): string {
+const CREATION_STEPS = ['唤醒引擎', '深度推理', '拟定草案'] as const;
+
+function resolveStageInfo(elapsedMs: number): { index: number; hint: string } {
   const sec = elapsedMs / 1000;
-  if (sec < 3) return '正在唤醒本地 Agent 引擎…';
-  if (sec < 15) return '正在阅读上下文与深度推理…';
-  if (sec < 45) return '正在生成结构化交付结果…';
-  return '仍在深度推理中，请耐心等待或随时点击取消…';
+  if (sec < 2.5) return { index: 0, hint: '正在唤醒本地 Agent 引擎…' };
+  if (sec < 14) return { index: 1, hint: '正在阅读上下文与深度推理…' };
+  if (sec < 45) return { index: 2, hint: '正在生成结构化交付结果…' };
+  return { index: 2, hint: '仍在深度推理中，请耐心等待或随时取消…' };
+}
+
+function GuildTriadMark() {
+  return (
+    <svg
+      class="alb-triad"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M3.2 10.8L8 4.4L12.8 10.8"
+        stroke="currentColor"
+        stroke-opacity="0.18"
+        stroke-width="1.15"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <circle class="alb-triad-dot d1" cx="3.2" cy="10.8" r="2" />
+      <circle class="alb-triad-dot d2" cx="8" cy="4.4" r="2" />
+      <circle class="alb-triad-dot d3" cx="12.8" cy="10.8" r="2" />
+    </svg>
+  );
+}
+
+function StepCheckIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <path
+        d="M2.5 6.2L4.9 8.6L9.5 3.6"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+}
+
+function RoleDraftSkeleton() {
+  return (
+    <div class="alb-skeleton-card" aria-hidden="true">
+      <div class="alb-skel-grid-2">
+        <div class="alb-skel-field">
+          <div class="alb-skel-line is-label" style="width:36%;" />
+          <div class="alb-skel-box" />
+        </div>
+        <div class="alb-skel-field">
+          <div class="alb-skel-line is-label" style="width:30%;" />
+          <div class="alb-skel-box" />
+        </div>
+      </div>
+      <div class="alb-skel-field">
+        <div class="alb-skel-line is-label" style="width:24%;" />
+        <div class="alb-skel-box" />
+      </div>
+      <div class="alb-skel-panel">
+        <div class="alb-skel-line is-label" style="width:42%;" />
+        <div class="alb-skel-box" />
+        <div class="alb-skel-box" style="width:86%;" />
+      </div>
+      <div class="alb-skel-pills">
+        <span class="alb-skel-pill" style="width:68px;" />
+        <span class="alb-skel-pill" style="width:84px;" />
+        <span class="alb-skel-pill" style="width:58px;" />
+        <span class="alb-skel-pill" style="width:74px;" />
+      </div>
+    </div>
+  );
+}
+
+function WorkflowDraftSkeleton() {
+  return (
+    <div class="alb-skeleton-card" aria-hidden="true">
+      <div class="alb-skel-flow">
+        <div class="alb-skel-node" />
+        <div class="alb-skel-connector" />
+        <div class="alb-skel-node" />
+        <div class="alb-skel-connector" />
+        <div class="alb-skel-node" />
+      </div>
+      <div class="alb-skel-grid-2">
+        <div class="alb-skel-panel">
+          <div class="alb-skel-line is-label" style="width:48%;" />
+          <div class="alb-skel-line" style="width:90%;" />
+          <div class="alb-skel-line" style="width:68%;" />
+        </div>
+        <div class="alb-skel-panel">
+          <div class="alb-skel-line is-label" style="width:44%;" />
+          <div class="alb-skel-line" style="width:82%;" />
+          <div class="alb-skel-line" style="width:62%;" />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export const AgentLoadingBanner = defineComponent({
@@ -103,6 +202,8 @@ export const AgentLoadingBanner = defineComponent({
     history: { type: Array as () => AgentTimingRecord[], default: () => [] },
     cancellable: { type: Boolean, default: true },
     compact: { type: Boolean, default: false },
+    variant: { type: String as () => 'inline' | 'creation', default: 'inline' },
+    skeleton: { type: String as () => 'none' | 'role' | 'workflow', default: 'none' },
   },
   emits: ['cancel'],
   setup(props, { emit }) {
@@ -111,31 +212,65 @@ export const AgentLoadingBanner = defineComponent({
     return () => {
       if (props.active) {
         const sec = (props.elapsedMs / 1000).toFixed(1);
+        const stage = resolveStageInfo(props.elapsedMs);
+        const isCreation = props.variant === 'creation';
+
         return (
-          <div class={`agent-loading-banner ${props.compact ? 'is-compact' : ''}`} role="status" aria-live="polite">
-            <div class="alb-top">
-              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-                <span class="alb-pulse-dot" />
-                <strong style="font-size:12.5px;">{props.label}</strong>
-                <span class="alb-stage">{resolveStageHint(props.elapsedMs)}</span>
+          <div class={`alb-shell ${isCreation ? 'is-creation-shell' : ''}`} role="status" aria-live="polite">
+            <div
+              class={`agent-loading-banner ${isCreation ? 'is-creation' : 'is-inline'} ${
+                props.compact ? 'is-compact' : ''
+              }`}
+            >
+              <div class="alb-top">
+                <div class="alb-main">
+                  <GuildTriadMark />
+                  <strong class="alb-label">{props.label}</strong>
+                  <span class="alb-sep" aria-hidden="true">·</span>
+                  <span class="alb-stage-shimmer">{stage.hint}</span>
+                </div>
+                <div class="alb-actions">
+                  <span class="alb-timer tabular">{sec}s</span>
+                  {props.cancellable && (
+                    <button
+                      type="button"
+                      class="alb-cancel-btn"
+                      onClick={() => emit('cancel')}
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                <span class="pill pill-checkpoint tabular">⏱ {sec}s</span>
-                {props.cancellable && (
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-danger"
-                    style="padding:2px 8px;font-size:11px;"
-                    onClick={() => emit('cancel')}
-                  >
-                    取消
-                  </button>
-                )}
+
+              {isCreation && (
+                <div class="alb-steps" aria-hidden="true">
+                  {CREATION_STEPS.map((stepLabel, idx) => {
+                    const stateClass =
+                      idx < stage.index
+                        ? 'is-done'
+                        : idx === stage.index
+                          ? 'is-active'
+                          : 'is-pending';
+                    return (
+                      <div key={stepLabel} class={`alb-step ${stateClass}`}>
+                        <span class="alb-step-icon">
+                          {idx < stage.index ? <StepCheckIcon /> : <span class="alb-step-dot" />}
+                        </span>
+                        <span>{stepLabel}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div class="alb-beam-track" aria-hidden="true">
+                <div class="alb-beam" />
               </div>
             </div>
-            <div class="alb-progress-track">
-              <div class="alb-progress-bar" />
-            </div>
+
+            {isCreation && props.skeleton === 'role' && <RoleDraftSkeleton />}
+            {isCreation && props.skeleton === 'workflow' && <WorkflowDraftSkeleton />}
           </div>
         );
       }
@@ -144,20 +279,26 @@ export const AgentLoadingBanner = defineComponent({
       const r = props.lastRecord;
       const statusText =
         r.status === 'ok' ? '完成' : r.status === 'cancelled' ? '已取消' : '异常';
+      const statusClass =
+        r.status === 'ok' ? 'is-ok' : r.status === 'cancelled' ? 'is-cancelled' : 'is-error';
+
       return (
         <div class="agent-timing-strip tabular">
-          <span>
-            ⏱ 最近调用「{r.label}」{statusText} · 耗时{' '}
-            <strong>{(r.durationMs / 1000).toFixed(1)}s</strong>（{r.finishedAt}）
-          </span>
+          <div class="alb-timing-main">
+            <span class={`alb-status-dot ${statusClass}`} aria-hidden="true" />
+            <span>
+              最近调用「{r.label}」{statusText} · 耗时{' '}
+              <strong>{(r.durationMs / 1000).toFixed(1)}s</strong>
+              <span class="alb-timing-at"> · {r.finishedAt}</span>
+            </span>
+          </div>
           {props.history.length > 1 && (
             <button
               type="button"
-              class="btn btn-sm"
-              style="padding:1px 6px;font-size:10.5px;"
+              class="alb-history-toggle"
               onClick={() => (showHistory.value = !showHistory.value)}
             >
-              {showHistory.value ? '收起记录' : `耗时记录 (${props.history.length})`}
+              {showHistory.value ? '收起记录' : `记录 (${props.history.length})`}
             </button>
           )}
           {showHistory.value && props.history.length > 1 && (
@@ -166,8 +307,8 @@ export const AgentLoadingBanner = defineComponent({
                 <div key={idx} class="alb-history-row">
                   <span>{item.finishedAt} · {item.label}</span>
                   <span>
-                    {(item.durationMs / 1000).toFixed(1)}s（
-                    {item.status === 'ok' ? '成功' : item.status === 'cancelled' ? '取消' : '失败'}）
+                    {(item.durationMs / 1000).toFixed(1)}s ·{' '}
+                    {item.status === 'ok' ? '成功' : item.status === 'cancelled' ? '取消' : '失败'}
                   </span>
                 </div>
               ))}

@@ -44,12 +44,111 @@ import { prepareStreamingMarkdown } from '../src/utils/markdown.js';
 
 const tempDirs: string[] = [];
 
-function createIsolatedEnv() {
+function seedSampleFixtures(repo: SqliteGuildRepository) {
+  const now = new Date().toISOString();
+  for (const eng of [
+    { engine: 'antigravity', displayName: 'Antigravity Test', adapterKind: 'antigravity' as const, supportsStreaming: true },
+    { engine: 'codex', displayName: 'Codex Test', adapterKind: 'codex' as const, supportsStreaming: true },
+    { engine: 'ocr', displayName: 'OCR Test', adapterKind: 'ocr' as const, supportsStreaming: false },
+  ]) {
+    repo.upsertDeviceEngine({
+      engine: eng.engine,
+      displayName: eng.displayName,
+      adapterKind: eng.adapterKind,
+      defaultModel: 'default',
+      defaultTimeoutSec: 300,
+      maxConcurrency: 2,
+      supportsStreaming: eng.supportsStreaming,
+      enabled: true,
+      source: 'discovered',
+      updatedAt: now,
+    });
+  }
+  const sampleRoles = [
+    {
+      id: 'architect',
+      name: '首席架构师',
+      personaName: '房玄 · 尚书左仆射',
+      roleTitle: 'Principal Systems Architect',
+      tagline: '负责架构方案冻结与关键技术权衡',
+      color: '#2563eb',
+      engine: 'antigravity',
+      hireStatus: 'candidate' as const,
+      moduleKey: 'architecture',
+    },
+    {
+      id: 'researcher',
+      name: '行业标杆研究员',
+      personaName: '杜晦 · 中书舍人',
+      roleTitle: 'Staff Industry Researcher',
+      tagline: '负责竞品与一线大厂方案调研',
+      color: '#059669',
+      engine: 'antigravity',
+      hireStatus: 'hired' as const,
+      moduleKey: 'research',
+    },
+    {
+      id: 'ui-craft',
+      name: '界面工艺师',
+      personaName: '吴道 · 将作大匠',
+      roleTitle: 'Staff UI Craft Engineer',
+      tagline: '负责界面交互与视觉细节打磨',
+      color: '#7c3aed',
+      engine: 'antigravity',
+      hireStatus: 'hired' as const,
+      moduleKey: 'ui-craft',
+    },
+    {
+      id: 'codex-redteam',
+      name: '红队审计官',
+      personaName: '魏徵 · 门下给事中',
+      roleTitle: 'Principal Security & Code Red-Team Auditor',
+      tagline: '负责红队评审与缺陷封驳打回',
+      color: '#dc2626',
+      engine: 'codex',
+      hireStatus: 'hired' as const,
+      moduleKey: 'redteam',
+    },
+  ];
+  for (const r of sampleRoles) {
+    if (!repo.getSpecialist(r.id)) {
+      repo.createSpecialist({
+        ...r,
+        model: 'default',
+        effort: 'high',
+        sandbox: 'read-only',
+        version: 1,
+        benchmarkPolicy: '对标一线大厂百万级用户生产标准',
+        allowedCapabilities: ['方案设计与评审'],
+        forbiddenCapabilities: ['禁止空洞套话'],
+        inputArtifacts: ['requirement'],
+        outputArtifacts: ['deliverable.md'],
+        systemPrompt: `你是${r.name}。`,
+        interviewCases: [
+          {
+            id: `${r.id}-case-1`,
+            title: `${r.name} 核心场景实战考题`,
+            difficulty: 'staff',
+            prompt: `请针对百万级并发生产场景，给出 ${r.name} 职责范围内的关键架构取舍、容错边界与回滚预案。`,
+            rubric: ['有量化指标与权衡依据', '覆盖极端边界与降级止血方案'],
+          },
+        ],
+        interviewHistory: [],
+        upgradeLog: [],
+      });
+    }
+  }
+}
+
+function createIsolatedEnv(options?: { withSampleFixtures?: boolean }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-guild-v3-test-'));
   tempDirs.push(dir);
   const repo = new SqliteGuildRepository(dir);
   const vault = new ArchiveVault(repo.paths.archivesDir);
   const migration = migrateLegacyJsonIfNeeded(repo, vault);
+  if (options?.withSampleFixtures !== false) {
+    seedSampleFixtures(repo);
+  }
   const engines = new EngineRegistry();
   return { dir, repo, vault, engines, migration };
 }
@@ -66,15 +165,21 @@ afterEach(() => {
 });
 
 describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage Evolution', () => {
-  it('losslessly migrates legacy JSON into SQLite WAL + ArchiveVault with persona names and zero attempt truncation', () => {
-    const { repo, migration } = createIsolatedEnv();
+  it('starts clean with only hired chief-interviewer, no built-in AI engines, and protects chief-interviewer from deletion', () => {
+    const { repo, migration } = createIsolatedEnv({ withSampleFixtures: false });
     expect(migration.skipped).toBe(false);
-    expect(migration.specialistsImported).toBeGreaterThanOrEqual(8);
+    expect(migration.specialistsImported).toBe(1);
+    expect(migration.workflowsImported).toBe(0);
 
     const chief = repo.getSpecialist('chief-interviewer');
     expect(chief).toBeDefined();
     expect(chief?.personaName).toBe('严衡 · 吏部考功郎');
-    expect(chief?.interviewHistory.length).toBeGreaterThanOrEqual(1);
+    expect(chief?.hireStatus).toBe('hired');
+    expect(chief?.isMetaInterviewer).toBe(true);
+
+    // Built-in AI engines (antigravity/codex/ocr) are removed; only system deterministic remains
+    const deviceEngines = repo.listDeviceEngines();
+    expect(deviceEngines.map((e) => e.engine)).toEqual(['deterministic']);
 
     // Check permanent Markdown archive files were created
     const manualPath = path.join(repo.paths.archivesDir, 'knowledge', 'specialists', 'chief-interviewer.md');
@@ -82,7 +187,11 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
 
     const info = repo.getStorageInfo();
     expect(info.migratedFromLegacy).toBe(true);
-    expect(info.counts.specialists).toBeGreaterThanOrEqual(8);
+    expect(info.counts.specialists).toBe(1);
+
+    // Users can delete any role, including chief-interviewer
+    expect(repo.deleteSpecialist('chief-interviewer')).toBe(true);
+    expect(repo.getSpecialist('chief-interviewer')).toBeUndefined();
     repo.close();
   });
 
@@ -211,12 +320,13 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
     };
     repo.upsertWorkflow(wf);
 
-    const protectedDel = removeSpecialistRole(repo, 'chief-interviewer');
-    expect(protectedDel.ok).toBe(false);
-
     const delRes = removeSpecialistRole(repo, cloned.specialist!.id);
     expect(delRes.ok).toBe(true);
     expect(delRes.removedNodes).toBe(1);
+
+    const chiefDel = removeSpecialistRole(repo, 'chief-interviewer');
+    expect(chiefDel.ok).toBe(true);
+    expect(repo.getSpecialist('chief-interviewer')).toBeUndefined();
 
     const refreshedWf = repo.getWorkflow('wf-role-clean-test')!;
     expect(refreshedWf.nodes).toHaveLength(1);

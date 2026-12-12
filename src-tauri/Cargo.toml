@@ -1,8 +1,8 @@
 [package]
 name = "agent-guild-studio"
 version = "3.2.0"
-description = "Agent Guild Studio — Visual Multi-Agent Orchestration & Autonomous Learning Desktop App"
-authors = ["Agent Guild"]
+description = "WorthyHall (集贤) — Visual Multi-Agent Orchestration & Autonomous Learning Desktop App"
+authors = ["WorthyHall"]
 edition = "2021"
 
 [lib]

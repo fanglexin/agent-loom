@@ -8,6 +8,7 @@ export type EngineAdapterKind =
   | 'ocr'
   | 'deterministic'
   | 'openai-compatible'
+  | 'anthropic'
   | 'claude-code'
   | 'gemini-cli'
   | 'pi-cli'
@@ -564,6 +565,8 @@ export interface DeviceEngineConfig {
   apiKeyMasked?: string;
   customArgs?: string;
   availableModels?: string[];
+  /** Optional allowlist of models pinned/visible in selectors (empty = show all) */
+  enabledModels?: string[];
   defaultModel: string;
   defaultTimeoutSec: number;
   maxConcurrency: number;
@@ -596,11 +599,16 @@ export interface LocalDiscoveryItem {
   engineId: string;
   adapterKind: EngineAdapterKind;
   displayName: string;
-  category: 'cli' | 'local-service';
+  category: 'cli' | 'local-service' | 'env-api';
   status: 'ready' | 'needs_auth' | 'not_installed';
   binary: string | null;
   version: string | null;
   baseUrl?: string;
+  customArgs?: string;
+  defaultModel?: string;
+  providerPreset?: string;
+  envKeyName?: string;
+  notes?: string;
   detectedModels?: string[];
   authHint?: string;
   setupCommand?: string;

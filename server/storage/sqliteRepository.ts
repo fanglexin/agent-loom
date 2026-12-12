@@ -37,42 +37,6 @@ const __dirname = path.dirname(__filename);
 
 const DEFAULT_DEVICE_ENGINES: Array<Omit<DeviceEngineConfig, 'updatedAt'>> = [
   {
-    engine: 'antigravity',
-    displayName: 'Antigravity (AGY)',
-    adapterKind: 'antigravity',
-    defaultModel: 'default',
-    defaultTimeoutSec: 300,
-    maxConcurrency: 3,
-    supportsStreaming: true,
-    enabled: true,
-    source: 'builtin',
-    notes: '本地主构建与全栈推理引擎，支持流式思维链与工作区写入。',
-  },
-  {
-    engine: 'codex',
-    displayName: 'OpenAI Codex',
-    adapterKind: 'codex',
-    defaultModel: 'default',
-    defaultTimeoutSec: 300,
-    maxConcurrency: 2,
-    supportsStreaming: true,
-    enabled: true,
-    source: 'builtin',
-    notes: '独立 OpenAI 异构红队与只读架构审查引擎（WindowsApp / CLI codex）。',
-  },
-  {
-    engine: 'ocr',
-    displayName: 'Open Code Review (OCR)',
-    adapterKind: 'ocr',
-    defaultModel: 'default',
-    defaultTimeoutSec: 60,
-    maxConcurrency: 1,
-    supportsStreaming: false,
-    enabled: true,
-    source: 'builtin',
-    notes: 'DeepSeek 增量 Diff 回归审计（可选降级节点，不阻塞主链路）。',
-  },
-  {
     engine: 'deterministic',
     displayName: '确定性硬门禁引擎',
     adapterKind: 'deterministic',
@@ -82,7 +46,7 @@ const DEFAULT_DEVICE_ENGINES: Array<Omit<DeviceEngineConfig, 'updatedAt'>> = [
     supportsStreaming: false,
     enabled: true,
     source: 'builtin',
-    notes: '零幻觉确定性规则扫描与构建门禁。',
+    notes: '零幻觉确定性规则扫描与构建门禁（系统内置）。',
   },
 ];
 
@@ -252,6 +216,7 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('device_engines', 'api_key', 'TEXT');
     this.ensureColumn('device_engines', 'custom_args', 'TEXT');
     this.ensureColumn('device_engines', 'available_models_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('device_engines', 'enabled_models_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('device_engines', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
     this.ensureColumn('device_engines', 'source', "TEXT NOT NULL DEFAULT 'builtin'");
     this.db.exec("UPDATE device_engines SET adapter_kind = 'codex' WHERE engine = 'codex' AND adapter_kind = 'antigravity';");
@@ -298,6 +263,36 @@ export class SqliteGuildRepository implements IGuildRepository {
           "UPDATE specialists SET engine = 'primary' WHERE engine = 'antigravity' AND locked_engine = 0;",
         );
         this.recordMigration('schema_v3_4_primary_agent');
+      });
+    }
+
+    if (!this.hasMigration('schema_v3_5_clean_builtins')) {
+      this.withTransaction(() => {
+        // Remove all legacy built-in roles, retaining only chief-interviewer as hired
+        this.db.exec("DELETE FROM specialists WHERE id != 'chief-interviewer';");
+        this.db.exec("DELETE FROM interview_attempts WHERE specialist_id != 'chief-interviewer';");
+        this.db.exec(
+          "UPDATE specialists SET hire_status = 'hired', engine = 'primary', locked_engine = 0 WHERE id = 'chief-interviewer';",
+        );
+        // Remove legacy sample workflow referencing deleted built-in roles
+        this.db.exec("DELETE FROM workflows WHERE id = 'wf-mx8k495c';");
+        // Remove legacy built-in AI engines (AGY / Codex / OCR) so all AI engines are onboarded via Local Discovery or API
+        this.db.exec(
+          "DELETE FROM device_engines WHERE engine IN ('antigravity', 'codex', 'ocr') AND source = 'builtin';",
+        );
+        // Clear primary_engine_id if it now points to a removed engine
+        const primaryRow = this.db
+          .prepare("SELECT value FROM app_settings WHERE key = 'primary_engine_id'")
+          .get() as { value?: string } | undefined;
+        if (primaryRow?.value) {
+          const exists = this.db
+            .prepare('SELECT 1 FROM device_engines WHERE engine = ?')
+            .get(primaryRow.value);
+          if (!exists) {
+            this.db.prepare("DELETE FROM app_settings WHERE key = 'primary_engine_id'").run();
+          }
+        }
+        this.recordMigration('schema_v3_5_clean_builtins');
       });
     }
   }
@@ -369,6 +364,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           : undefined,
       customArgs: row.custom_args ? String(row.custom_args) : undefined,
       availableModels: parseJson<string[]>(row.available_models_json, []),
+      enabledModels: parseJson<string[]>(row.enabled_models_json, []),
       defaultModel: String(row.default_model || 'default'),
       defaultTimeoutSec: Number(row.default_timeout_sec || 300),
       maxConcurrency: Number(row.max_concurrency || 2),
@@ -406,15 +402,16 @@ export class SqliteGuildRepository implements IGuildRepository {
       enabled: config.enabled ?? existing?.enabled ?? true,
       source: config.source || existing?.source || 'builtin',
       availableModels: config.availableModels ?? existing?.availableModels ?? [],
+      enabledModels: config.enabledModels ?? existing?.enabledModels ?? [],
       updatedAt: now,
     };
     this.db
       .prepare(`
         INSERT INTO device_engines (
           engine, display_name, adapter_kind, provider_preset, binary_override,
-          base_url, api_key, custom_args, available_models_json, default_model,
+          base_url, api_key, custom_args, available_models_json, enabled_models_json, default_model,
           default_timeout_sec, max_concurrency, supports_streaming, enabled, source, notes, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(engine) DO UPDATE SET
           display_name = excluded.display_name,
           adapter_kind = excluded.adapter_kind,
@@ -424,6 +421,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           api_key = excluded.api_key,
           custom_args = excluded.custom_args,
           available_models_json = excluded.available_models_json,
+          enabled_models_json = excluded.enabled_models_json,
           default_model = excluded.default_model,
           default_timeout_sec = excluded.default_timeout_sec,
           max_concurrency = excluded.max_concurrency,
@@ -443,6 +441,7 @@ export class SqliteGuildRepository implements IGuildRepository {
         updated.apiKey || null,
         updated.customArgs || null,
         JSON.stringify(updated.availableModels || []),
+        JSON.stringify(updated.enabledModels || []),
         updated.defaultModel || 'default',
         updated.defaultTimeoutSec,
         updated.maxConcurrency,

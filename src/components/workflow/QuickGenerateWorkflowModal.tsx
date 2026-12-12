@@ -357,6 +357,8 @@ export const QuickGenerateWorkflowModal = defineComponent({
                 elapsedMs={taskTimer.elapsedMs.value}
                 lastRecord={taskTimer.lastRecord.value}
                 history={taskTimer.history.value}
+                variant="creation"
+                skeleton={step.value === 0 ? 'workflow' : 'none'}
                 onCancel={taskTimer.cancel}
               />
 

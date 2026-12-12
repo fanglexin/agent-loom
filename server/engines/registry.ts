@@ -8,6 +8,7 @@ import type {
 } from '../../shared/types.js';
 import { AppError, type IGuildRepository } from '../storage/repository.js';
 import { AntigravityAdapter } from './antigravityAdapter.js';
+import { AnthropicAdapter } from './anthropicAdapter.js';
 import { CodexAdapter } from './codexAdapter.js';
 import { discoverModelsForEngine } from './modelDiscovery.js';
 import { ClaudeCodeAdapter, CustomCliAdapter, GeminiCliAdapter } from './localCliAdapters.js';
@@ -76,6 +77,7 @@ export class EngineRegistry {
       new OcrAdapter(),
       new DeterministicAdapter(),
       new OpenAiCompatibleAdapter(),
+      new AnthropicAdapter(),
       new ClaudeCodeAdapter(),
       new GeminiCliAdapter(),
       new PiAdapter(),
@@ -275,19 +277,19 @@ export class EngineRegistry {
       nodeBin ? spawnManagedProcess(nodeBin, ['--version'], { timeoutMs: 5000 }) : Promise.resolve(null),
     ]);
 
-    // Ensure builtin 4 + all user-configured API/discovered/custom engines are probed
+    // Only ensure the system deterministic hard-gate engine is present; all AI engines are onboarded via Local Discovery or API
     const orderedConfigs: DeviceEngineConfig[] = [...deviceConfigs];
-    for (const builtinId of ['antigravity', 'codex', 'ocr', 'deterministic'] as const) {
-      if (!configByEngine.has(builtinId)) {
-        const adapter = this.adapters.get(builtinId)!;
+    if (!configByEngine.has('deterministic')) {
+      const detAdapter = this.adapters.get('deterministic');
+      if (detAdapter) {
         orderedConfigs.push({
-          engine: builtinId,
-          displayName: adapter.displayName,
-          adapterKind: builtinId,
-          defaultModel: builtinId === 'deterministic' ? 'builtin' : 'default',
-          defaultTimeoutSec: 180,
-          maxConcurrency: 2,
-          supportsStreaming: adapter.supportsStreaming,
+          engine: 'deterministic',
+          displayName: detAdapter.displayName,
+          adapterKind: 'deterministic',
+          defaultModel: 'builtin',
+          defaultTimeoutSec: 30,
+          maxConcurrency: 4,
+          supportsStreaming: detAdapter.supportsStreaming,
           enabled: true,
           source: 'builtin',
           updatedAt: new Date().toISOString(),
@@ -310,7 +312,7 @@ export class EngineRegistry {
           engine: cfg.engine,
           displayName: cfg.displayName || adapter.displayName,
           adapterKind,
-          source: cfg.source || (['antigravity', 'codex', 'ocr', 'deterministic'].includes(cfg.engine) ? 'builtin' : 'api'),
+          source: cfg.source || (cfg.engine === 'deterministic' ? 'builtin' : 'api'),
           available: cfg.enabled !== false && probe.available,
           isPrimary: false,
           capabilities: {

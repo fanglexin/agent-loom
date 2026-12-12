@@ -50,8 +50,11 @@ export function buildExtraPathDirs(home: string, platform: NodeJS.Platform = pro
   if (platform === 'win32') {
     return [
       path.join(home, 'AppData', 'Roaming', 'npm'),
+      path.join(home, 'AppData', 'Local', 'pnpm'),
       path.join(home, 'AppData', 'Local', 'Programs'),
       path.join(home, '.local', 'bin'),
+      path.join(home, '.bun', 'bin'),
+      path.join(home, '.opencode', 'bin'),
       path.join(home, '.cargo', 'bin'),
     ];
   }
@@ -61,6 +64,10 @@ export function buildExtraPathDirs(home: string, platform: NodeJS.Platform = pro
     '/usr/local/bin',
     path.join(home, '.local', 'bin'),
     path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.pnpm-global', 'bin'),
+    path.join(home, 'Library', 'pnpm'),
+    path.join(home, '.bun', 'bin'),
+    path.join(home, '.opencode', 'bin'),
     path.join(home, '.volta', 'bin'),
     path.join(home, '.cargo', 'bin'),
     path.join(home, '.local', 'share', 'mise', 'shims'),

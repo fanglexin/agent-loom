@@ -29,7 +29,7 @@ export function createGuildServer(customDataDir?: string): {
   const migration = migrateLegacyJsonIfNeeded(repo, vault);
   if (!migration.skipped) {
     console.log(
-      `[agent-guild] Lossless SQLite migration complete: ${migration.specialistsImported} specialists, ${migration.attemptsImported} interview attempts, ${migration.workflowsImported} workflows, ${migration.lessonsImported} lessons, ${migration.hardGatesImported} hard gates.`,
+      `[worthyhall] Lossless SQLite migration complete: ${migration.specialistsImported} specialists, ${migration.attemptsImported} interview attempts, ${migration.workflowsImported} workflows, ${migration.lessonsImported} lessons, ${migration.hardGatesImported} hard gates.`,
     );
   }
 
@@ -78,6 +78,7 @@ export function createGuildServer(customDataDir?: string): {
 }
 
 const isDirectRun =
+  process.env.WORTHYHALL_RUNNER === '1' ||
   process.env.AGENT_GUILD_RUNNER === '1' ||
   Boolean(
     process.argv[1] &&
@@ -89,8 +90,8 @@ if (isDirectRun) {
   const { server, ctx } = createGuildServer();
   ctx.scheduler.start(30_000);
   server.listen(PORT, '127.0.0.1', () => {
-    console.log(`[agent-guild] Runner & Studio v3.2 listening on http://127.0.0.1:${PORT}`);
-    console.log(`[agent-guild] Permanent SQLite DB: ${ctx.repo.paths.dbPath}`);
-    console.log(`[agent-guild] Permanent Archives:  ${ctx.repo.paths.archivesDir}`);
+    console.log(`[worthyhall] Runner & Studio v3.2 listening on http://127.0.0.1:${PORT}`);
+    console.log(`[worthyhall] Permanent SQLite DB: ${ctx.repo.paths.dbPath}`);
+    console.log(`[worthyhall] Permanent Archives:  ${ctx.repo.paths.archivesDir}`);
   });
 }

@@ -1,7 +1,8 @@
 import type { DeviceEngineConfig, EngineAdapterKind, EngineType } from '../../../shared/types.js';
 import { discoverInstalledSkills } from '../../domains/skillsCatalog.js';
-import { discoverLocalTools } from '../../engines/localDiscovery.js';
+import { ALLOWED_ENV_API_KEYS, discoverLocalTools } from '../../engines/localDiscovery.js';
 import { discoverModelsForEngine } from '../../engines/modelDiscovery.js';
+import { fetchAnthropicModels } from '../../engines/anthropicAdapter.js';
 import { fetchOpenAiCompatibleModels } from '../../engines/openAiCompatibleAdapter.js';
 import { sanitizeDeviceConfigForClient } from '../../engines/registry.js';
 import { AppError } from '../../storage/repository.js';
@@ -14,6 +15,7 @@ const VALID_ADAPTER_KINDS: EngineAdapterKind[] = [
   'ocr',
   'deterministic',
   'openai-compatible',
+  'anthropic',
   'claude-code',
   'gemini-cli',
   'pi-cli',
@@ -120,12 +122,17 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       availableModels: Array.isArray(body.availableModels)
         ? body.availableModels.map(String).filter(Boolean)
         : [],
+      enabledModels: Array.isArray(body.enabledModels)
+        ? body.enabledModels.map(String).filter(Boolean)
+        : [],
       defaultModel: String(body.defaultModel || 'default').trim() || 'default',
       defaultTimeoutSec: Math.max(15, Number(body.defaultTimeoutSec) || 180),
       maxConcurrency: Math.max(1, Math.min(8, Number(body.maxConcurrency) || 2)),
       supportsStreaming: adapterKind !== 'ocr' && adapterKind !== 'deterministic',
       enabled: body.enabled !== false,
-      source: (body.source as DeviceEngineConfig['source']) || (adapterKind === 'openai-compatible' ? 'api' : 'custom'),
+      source:
+        (body.source as DeviceEngineConfig['source']) ||
+        (adapterKind === 'openai-compatible' || adapterKind === 'anthropic' ? 'api' : 'custom'),
       notes: body.notes ? String(body.notes) : undefined,
       updatedAt: new Date().toISOString(),
     });
@@ -170,6 +177,9 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       availableModels: Array.isArray(body.availableModels)
         ? body.availableModels.map(String).filter(Boolean)
         : existing.availableModels,
+      enabledModels: Array.isArray(body.enabledModels)
+        ? body.enabledModels.map(String).filter(Boolean)
+        : existing.enabledModels,
       defaultModel: body.defaultModel ? String(body.defaultModel).trim() : existing.defaultModel,
       defaultTimeoutSec:
         body.defaultTimeoutSec !== undefined
@@ -272,11 +282,15 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
     const existing = engineId ? ctx.repo.getDeviceEngine(engineId) : undefined;
     const baseUrl = String(body.baseUrl || existing?.baseUrl || '').trim();
     const apiKey = String(body.apiKey || existing?.apiKey || '').trim() || undefined;
+    const adapterKind = String(body.adapterKind || existing?.adapterKind || 'openai-compatible') as EngineAdapterKind;
     if (!baseUrl) {
       throw new AppError('VALIDATION_ERROR', '请先填写 Base URL 再拉取模型列表', 400);
     }
     try {
-      const models = await fetchOpenAiCompatibleModels(baseUrl, apiKey, 10_000);
+      const models =
+        adapterKind === 'anthropic'
+          ? await fetchAnthropicModels(baseUrl, apiKey, 10_000)
+          : await fetchOpenAiCompatibleModels(baseUrl, apiKey, 10_000);
       json(200, { ok: true, models });
     } catch (err) {
       json(200, { ok: false, models: [], error: (err as Error).message });
@@ -307,6 +321,12 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       String(body.defaultModel || '').trim() ||
       (detectedModels.length > 0 ? detectedModels[0] : existing?.defaultModel || 'default');
 
+    const envKeyName = body.envKeyName ? String(body.envKeyName).trim() : '';
+    const resolvedEnvApiKey =
+      envKeyName && ALLOWED_ENV_API_KEYS.has(envKeyName)
+        ? process.env[envKeyName]?.trim() || undefined
+        : undefined;
+
     const saved = ctx.repo.upsertDeviceEngine({
       engine: engineId,
       displayName,
@@ -314,13 +334,15 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
       providerPreset: body.providerPreset ? String(body.providerPreset) : existing?.providerPreset,
       binaryOverride: body.binary ? String(body.binary) : existing?.binaryOverride,
       baseUrl: body.baseUrl ? String(body.baseUrl) : existing?.baseUrl,
+      apiKey: resolvedEnvApiKey || existing?.apiKey,
+      customArgs: body.customArgs ? String(body.customArgs) : existing?.customArgs,
       availableModels: detectedModels,
       defaultModel,
       defaultTimeoutSec: existing?.defaultTimeoutSec || 240,
       maxConcurrency: existing?.maxConcurrency || 2,
       supportsStreaming: adapterKind !== 'ocr' && adapterKind !== 'deterministic',
       enabled: true,
-      source: existing?.source === 'builtin' ? 'builtin' : 'discovered',
+      source: 'discovered',
       notes: body.notes ? String(body.notes) : existing?.notes || '通过本机自动探索一键接入',
       updatedAt: new Date().toISOString(),
     });

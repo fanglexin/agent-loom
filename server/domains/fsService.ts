@@ -154,11 +154,56 @@ function runPickerCommand(
   });
 }
 
-export async function pickDirectoryNative(initialPath?: string): Promise<NativePickerResult> {
-  if (process.platform !== 'win32') {
-    return { cancelled: true, error: '当前仅在 Windows 环境支持系统原生文件夹选择弹窗' };
-  }
+/**
+ * macOS AppleScript (`osascript`) invokes the native Finder folder picker with zero
+ * third-party dependencies, reading the initial path safely from an env var to avoid
+ * any quoting/escaping issues.
+ */
+export function buildMacOsFolderPickerScript(): string {
+  return [
+    'set initPath to system attribute "WORTHYHALL_PICKER_INIT_DIR"',
+    'try',
+    '  tell application "System Events" to activate',
+    'end try',
+    'try',
+    '  if initPath is not "" then',
+    '    set chosenFolder to choose folder with prompt "选择目标代码仓库或工作区目录" default location (POSIX file initPath)',
+    '  else',
+    '    set chosenFolder to choose folder with prompt "选择目标代码仓库或工作区目录"',
+    '  end if',
+    '  return POSIX path of chosenFolder',
+    'on error number -128',
+    '  return ""',
+    'end try',
+  ].join('\n');
+}
 
+export function buildWindowsPowerShellFolderPickerScript(): string {
+  return [
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
+    '$dlg.Description = "选择目标代码仓库或工作区目录"',
+    '$dlg.ShowNewFolderButton = $true',
+    '$init = $env:WORTHYHALL_PICKER_INIT_DIR',
+    'if ($init -and (Test-Path -LiteralPath $init)) { $dlg.SelectedPath = $init }',
+    'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {',
+    '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '  Write-Output $dlg.SelectedPath',
+    '}',
+  ].join('\n');
+}
+
+function normalizePickedPath(raw: string): string {
+  const normalized = path.normalize(raw);
+  if (normalized.length > 1 && (normalized.endsWith('/') || normalized.endsWith('\\'))) {
+    // Preserve Windows drive root like C:\
+    if (/^[A-Za-z]:[\\/]$/.test(normalized)) return normalized;
+    return normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
+export async function pickDirectoryNative(initialPath?: string): Promise<NativePickerResult> {
   // Single-flight guard: close any previous pending picker before opening a new one
   cancelActiveDirectoryPicker();
 
@@ -170,7 +215,58 @@ export async function pickDirectoryNative(initialPath?: string): Promise<NativeP
     PYTHONIOENCODING: 'utf-8',
     PYTHONUTF8: '1',
     GUILD_PICKER_INIT_DIR: resolvedInit,
+    WORTHYHALL_PICKER_INIT_DIR: resolvedInit,
   };
+
+  if (process.platform === 'darwin') {
+    const mac = await runPickerCommand('osascript', ['-e', buildMacOsFolderPickerScript()], env, false);
+    if (mac.ok && !mac.result.cancelled && mac.result.path) {
+      return { cancelled: false, path: normalizePickedPath(mac.result.path) };
+    }
+    if (mac.spawnNotFound) {
+      return {
+        cancelled: true,
+        error: '未找到 macOS osascript 工具，无法唤起 Finder 目录选择弹窗；请直接粘贴目录路径。',
+      };
+    }
+    return mac.result;
+  }
+
+  if (process.platform === 'linux') {
+    const zenityArgs = [
+      '--file-selection',
+      '--directory',
+      '--title=选择目标代码仓库或工作区目录',
+    ];
+    if (resolvedInit) {
+      zenityArgs.push(`--filename=${resolvedInit.endsWith('/') ? resolvedInit : `${resolvedInit}/`}`);
+    }
+    const zenity = await runPickerCommand('zenity', zenityArgs, env, false);
+    if (zenity.ok || !zenity.spawnNotFound) {
+      if (!zenity.result.cancelled && zenity.result.path) {
+        return { cancelled: false, path: normalizePickedPath(zenity.result.path) };
+      }
+      return zenity.result;
+    }
+
+    const kdialogArgs = ['--getexistingdirectory', resolvedInit || process.env.HOME || '/', '--title', '选择目标代码仓库或工作区目录'];
+    const kdialog = await runPickerCommand('kdialog', kdialogArgs, env, false);
+    if (kdialog.ok || !kdialog.spawnNotFound) {
+      if (!kdialog.result.cancelled && kdialog.result.path) {
+        return { cancelled: false, path: normalizePickedPath(kdialog.result.path) };
+      }
+      return kdialog.result;
+    }
+
+    return {
+      cancelled: true,
+      error: '当前 Linux 环境未安装 zenity 或 kdialog，无法唤起系统目录选择弹窗；请直接粘贴目录路径。',
+    };
+  }
+
+  if (process.platform !== 'win32') {
+    return { cancelled: true, error: `当前平台（${process.platform}）暂不支持系统原生目录选择弹窗，请直接粘贴目录路径。` };
+  }
 
   const script = buildPythonFolderPickerScript();
 
@@ -186,8 +282,19 @@ export async function pickDirectoryNative(initialPath?: string): Promise<NativeP
     return py.result;
   }
 
+  // Final fallback on Windows without Python: PowerShell WinForms FolderBrowserDialog
+  const ps = await runPickerCommand(
+    'powershell.exe',
+    ['-NoProfile', '-STA', '-Command', buildWindowsPowerShellFolderPickerScript()],
+    env,
+    true,
+  );
+  if (ps.ok || !ps.spawnNotFound) {
+    return ps.result;
+  }
+
   return {
     cancelled: true,
-    error: '未找到本机 Python 运行时，无法唤起系统目录选择弹窗；请直接粘贴目录路径。',
+    error: '未找到可用的系统目录选择运行时，请直接粘贴目录路径。',
   };
 }

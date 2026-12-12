@@ -6,9 +6,12 @@ import '@vue-flow/minimap/dist/style.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/v3.css';
+import './styles/magpie.css';
 
 import Antd from 'ant-design-vue';
 import { createApp } from 'vue';
 import App from './App';
+import { initAppearancePrefs } from './composables/useAppearancePrefs';
 
+initAppearancePrefs();
 createApp(App).use(Antd).mount('#app');

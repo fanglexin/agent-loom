@@ -29,6 +29,12 @@ export const ADAPTER_MODEL_PRESETS: Record<EngineAdapterKind, ModelOption[]> = {
     { value: 'claude-3-7-sonnet-latest', label: 'claude-3-7-sonnet-latest' },
     { value: 'claude-3-5-haiku-latest', label: 'claude-3-5-haiku-latest' },
   ],
+  anthropic: [
+    { value: 'claude-sonnet-4-20250514', label: 'claude-sonnet-4-20250514' },
+    { value: 'claude-opus-4-20250514', label: 'claude-opus-4-20250514' },
+    { value: 'claude-3-7-sonnet-latest', label: 'claude-3-7-sonnet-latest' },
+    { value: 'claude-3-5-haiku-latest', label: 'claude-3-5-haiku-latest' },
+  ],
   'gemini-cli': [
     { value: 'default', label: 'default（跟随 Gemini CLI 默认）' },
     { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
@@ -60,10 +66,13 @@ export const ADAPTER_MODEL_PRESETS: Record<EngineAdapterKind, ModelOption[]> = {
 /**
  * Returns deduplicated selectable model options for a given engine,
  * merging fetched/detected availableModels, current configured model, and adapter presets.
+ * When `respectEnabledFilter` is true (default) and `enabledModels` is non-empty,
+ * only pinned/enabled models (plus the active defaultModel) are shown.
  */
 export function getEngineModelOptions(
   eng?: Pick<EngineHealthInfo, 'adapterKind' | 'config'> | null,
   includeFollowDefault = false,
+  respectEnabledFilter = true,
 ): ModelOption[] {
   const seen = new Set<string>();
   const out: ModelOption[] = [];
@@ -104,5 +113,15 @@ export function getEngineModelOptions(
   if (out.length === 0) {
     push('default', 'default（默认）');
   }
+
+  const enabledList = (eng?.config?.enabledModels || []).map((m) => m.trim()).filter(Boolean);
+  if (respectEnabledFilter && enabledList.length > 0) {
+    const allow = new Set(enabledList);
+    if (includeFollowDefault) allow.add('default');
+    if (eng?.config?.defaultModel) allow.add(eng.config.defaultModel.trim());
+    const filtered = out.filter((o) => allow.has(o.value));
+    if (filtered.length > 0) return filtered;
+  }
+
   return out;
 }

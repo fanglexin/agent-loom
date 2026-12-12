@@ -357,6 +357,7 @@ export const ConsultDrawer = defineComponent({
                     lastRecord={consultTimer.lastRecord.value}
                     history={consultTimer.history.value}
                     cancellable={false}
+                    variant="inline"
                     compact
                   />
                 </div>

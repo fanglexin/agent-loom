@@ -470,6 +470,7 @@ export const InterviewView = defineComponent({
                     lastRecord={interviewTimer.lastRecord.value}
                     history={interviewTimer.history.value}
                     cancellable={busyAction.value !== 'live' && busyAction.value !== 'dry'}
+                    variant="inline"
                     onCancel={interviewTimer.cancel}
                   />
                 </div>

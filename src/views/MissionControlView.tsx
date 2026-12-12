@@ -18,6 +18,7 @@ import { computed, defineComponent, onMounted, ref } from 'vue';
 import type { PromptMode, WorkflowRunRecord } from '../../shared/types';
 import { missionsApi, type DecomposedSubtaskDraft } from '../api/missionsApi';
 import { fsApi } from '../api/scheduleApi';
+import { pickDirectoryNativeBridge } from '../utils/nativeBridge';
 import { workflowsApi } from '../api/workflowsApi';
 import { useGuildStore } from '../composables/useGuildStore';
 
@@ -105,7 +106,11 @@ export const MissionControlView = defineComponent({
 
     async function handlePickDir(): Promise<void> {
       try {
-        const res = await fsApi.pickDirectoryNative(targetRepo.value || undefined);
+        const res = await pickDirectoryNativeBridge(targetRepo.value || undefined);
+        if (res.error) {
+          store.showToast(res.error);
+          return;
+        }
         if (!res.cancelled && res.path) {
           targetRepo.value = res.path;
           recentDirs.value = await fsApi.recentDirs();

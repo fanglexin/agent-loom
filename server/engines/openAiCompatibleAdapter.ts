@@ -18,15 +18,50 @@ export function normalizeOpenAiBaseUrl(raw?: string): string {
   return cleaned;
 }
 
-function buildCompletionsUrl(baseUrl: string): string {
+const DEFAULT_AZURE_API_VERSION = '2024-10-21';
+
+export function isAzureOpenAiUrl(baseUrl: string): boolean {
+  const norm = (baseUrl || '').trim().toLowerCase();
+  return (
+    norm.includes('.openai.azure.com') ||
+    norm.includes('.cognitiveservices.azure.com') ||
+    norm.includes('/openai/deployments/')
+  );
+}
+
+export function buildCompletionsUrl(baseUrl: string, model?: string): string {
   const norm = baseUrl.trim().replace(/\/+$/, '');
-  if (/\/chat\/completions$/i.test(norm)) return norm;
+  if (/\/chat\/completions(\?.*)?$/i.test(norm)) return norm;
+
+  if (isAzureOpenAiUrl(norm)) {
+    const [urlPart, queryPart] = norm.split('?');
+    const cleanUrl = urlPart.replace(/\/+$/, '');
+    const apiVersionQuery =
+      queryPart && /api-version=/i.test(queryPart)
+        ? queryPart
+        : queryPart
+          ? `${queryPart}&api-version=${DEFAULT_AZURE_API_VERSION}`
+          : `api-version=${DEFAULT_AZURE_API_VERSION}`;
+    if (/\/openai\/deployments\/[^/]+$/i.test(cleanUrl)) {
+      return `${cleanUrl}/chat/completions?${apiVersionQuery}`;
+    }
+    const deployment = encodeURIComponent((model && model !== 'default' ? model : 'gpt-4o').trim());
+    const baseWithoutOpenai = cleanUrl.replace(/\/openai$/i, '');
+    return `${baseWithoutOpenai}/openai/deployments/${deployment}/chat/completions?${apiVersionQuery}`;
+  }
+
   if (/\/v\d+(?:alpha|beta)?$/i.test(norm)) return `${norm}/chat/completions`;
   return `${norm}/v1/chat/completions`;
 }
 
 function buildModelsUrl(baseUrl: string): string {
-  const norm = baseUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+  const norm = baseUrl.trim().replace(/\/+$/, '').replace(/\/chat\/completions(\?.*)?$/i, '');
+  if (isAzureOpenAiUrl(norm)) {
+    const [urlPart, queryPart] = norm.split('?');
+    const baseRoot = urlPart.replace(/\/openai(\/deployments\/.*)?$/i, '').replace(/\/+$/, '');
+    const ver = queryPart && /api-version=/i.test(queryPart) ? queryPart : `api-version=${DEFAULT_AZURE_API_VERSION}`;
+    return `${baseRoot}/openai/models?${ver}`;
+  }
   if (/\/v\d+(?:alpha|beta)?$/i.test(norm)) return `${norm}/models`;
   return `${norm}/v1/models`;
 }
@@ -42,7 +77,13 @@ export async function fetchOpenAiCompatibleModels(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (apiKey?.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+    if (apiKey?.trim()) {
+      if (isAzureOpenAiUrl(norm)) {
+        headers['api-key'] = apiKey.trim();
+      } else {
+        headers.Authorization = `Bearer ${apiKey.trim()}`;
+      }
+    }
     const res = await fetch(buildModelsUrl(norm), { method: 'GET', headers, signal: controller.signal });
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} ${res.statusText}`);
@@ -112,8 +153,8 @@ export class OpenAiCompatibleAdapter implements IEngineAdapter {
       };
     }
 
-    const endpoint = buildCompletionsUrl(baseUrl);
     const model = req.model && req.model !== 'default' ? req.model : 'gpt-4o-mini';
+    const endpoint = buildCompletionsUrl(baseUrl, model);
     pushTrace('init', `连接 API 接口（model=${model}）`, endpoint);
 
     const controller = new AbortController();
@@ -147,7 +188,11 @@ export class OpenAiCompatibleAdapter implements IEngineAdapter {
         Accept: 'text/event-stream',
       };
       if (req.apiKey?.trim()) {
-        headers.Authorization = `Bearer ${req.apiKey.trim()}`;
+        if (isAzureOpenAiUrl(baseUrl)) {
+          headers['api-key'] = req.apiKey.trim();
+        } else {
+          headers.Authorization = `Bearer ${req.apiKey.trim()}`;
+        }
       }
 
       const body = {

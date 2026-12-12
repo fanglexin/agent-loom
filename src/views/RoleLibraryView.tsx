@@ -3,6 +3,8 @@ import type { EngineType, HireStatus, SpecialistProfile } from '../../shared/typ
 import { specialistsApi } from '../api/specialistsApi';
 import { PersonaCard } from '../components/role/PersonaCard';
 import { QuickGenerateRoleModal } from '../components/role/QuickGenerateRoleModal';
+import { QuickManualRoleModal } from '../components/role/QuickManualRoleModal';
+import { RoleDetailDrawer } from '../components/role/RoleDetailDrawer';
 import { RoleEditorModal } from '../components/role/RoleEditorModal';
 import { useGuildStore } from '../composables/useGuildStore';
 import { confirmAction } from '../utils/confirm';
@@ -15,9 +17,15 @@ export const RoleLibraryView = defineComponent({
     const engineFilter = ref<'all' | EngineType>('all');
     const statusFilter = ref<'all' | HireStatus>('all');
     const quickModalOpen = ref(false);
+    const manualQuickModalOpen = ref(false);
     const editorModalOpen = ref(false);
     const editingRole = ref<SpecialistProfile | null>(null);
+    const selectedRoleId = ref<string | null>(null);
     const saving = ref(false);
+
+    const selectedRole = computed(
+      () => store.specialists.value.find((s) => s.id === selectedRoleId.value) || null,
+    );
 
     const activeLessonCountBySp = computed(() => {
       const m = new Map<string, number>();
@@ -151,12 +159,17 @@ export const RoleLibraryView = defineComponent({
     async function handleDelete(sp: SpecialistProfile) {
       const ok = await confirmAction({
         title: `确认删除专家角色「${sp.personaName || sp.name}」吗？`,
-        content: '不会影响本地设备引擎配置；将自动清理编排图中引用该角色的孤立节点。',
+        content: sp.isMetaInterviewer
+          ? '该角色为主考官，删除后面试出题与初评将由系统内置模板兜底，仍可随时新建角色；同时会清理编排图中引用该角色的孤立节点。'
+          : '不会影响本地设备引擎配置；将自动清理编排图中引用该角色的孤立节点。',
         okText: '确认删除',
       });
       if (!ok) return;
       try {
         const res = await specialistsApi.remove(sp.id);
+        if (selectedRoleId.value === sp.id) {
+          selectedRoleId.value = null;
+        }
         await Promise.all([store.refreshSpecialists(), store.refreshWorkflows(), store.refreshStorage()]);
         store.showToast(
           `已移除专家「${sp.personaName || sp.name}」${res.removedNodes ? `（同步清理 ${res.removedNodes} 个画布节点）` : ''}`,
@@ -176,11 +189,17 @@ export const RoleLibraryView = defineComponent({
             </p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn" onClick={() => (store.engineDrawerOpen.value = true)}>
-              ⚙ 引擎与主 Agent 配置
+            <button class="wh-pill-btn" onClick={() => (store.engineDrawerOpen.value = true)}>
+              ⚙ 引擎配置
             </button>
-            <button class="btn btn-primary" onClick={openQuickCreate}>
-              ✨ 一句话新建角色
+            <button class="wh-pill-btn" onClick={openQuickCreate}>
+              ✨ Agent 一句话生成
+            </button>
+            <button
+              class="wh-pill-btn is-primary"
+              onClick={() => (manualQuickModalOpen.value = true)}
+            >
+              + 手动快速新建
             </button>
           </div>
         </div>
@@ -228,16 +247,41 @@ export const RoleLibraryView = defineComponent({
               specialist={sp}
               lessonCount={activeLessonCountBySp.value.get(sp.id) || 0}
               artifactCount={store.artifactCountsBySp.value[sp.id] || 0}
-              onEdit={openEdit}
-              onClone={handleClone}
-              onConsult={(s) => store.openConsultDrawer(s.id)}
-              onInterview={(s) => store.goToInterview(s.id)}
+              selected={selectedRoleId.value === sp.id}
+              onSelect={(s: SpecialistProfile) => {
+                selectedRoleId.value = s.id;
+              }}
+              onConsult={(s: SpecialistProfile) => store.openConsultDrawer(s.id)}
+              onInterview={(s: SpecialistProfile) => store.goToInterview(s.id)}
               onDirect-hire={handleDirectHire}
-              onAdd-to-flow={(s) => store.addSpecialistToActiveWorkflow(s)}
               onDelete={handleDelete}
             />
           ))}
         </div>
+
+        <RoleDetailDrawer
+          specialist={selectedRole.value}
+          lessonCount={selectedRole.value ? activeLessonCountBySp.value.get(selectedRole.value.id) || 0 : 0}
+          artifactCount={selectedRole.value ? store.artifactCountsBySp.value[selectedRole.value.id] || 0 : 0}
+          onClose={() => {
+            selectedRoleId.value = null;
+          }}
+          onEdit={openEdit}
+          onClone={handleClone}
+          onConsult={(s: SpecialistProfile) => store.openConsultDrawer(s.id)}
+          onInterview={(s: SpecialistProfile) => store.goToInterview(s.id)}
+          onDirect-hire={handleDirectHire}
+          onAdd-to-flow={(s: SpecialistProfile) => store.addSpecialistToActiveWorkflow(s)}
+          onDelete={handleDelete}
+        />
+
+        <QuickManualRoleModal
+          open={manualQuickModalOpen.value}
+          onClose={() => (manualQuickModalOpen.value = false)}
+          onCreated={(sp: SpecialistProfile) => {
+            selectedRoleId.value = sp.id;
+          }}
+        />
 
         <QuickGenerateRoleModal
           open={quickModalOpen.value}

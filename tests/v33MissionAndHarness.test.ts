@@ -24,6 +24,19 @@ function createTempEnv() {
   tempDirs.push(dir);
   const repo = new SqliteGuildRepository(dir);
   const vault = new ArchiveVault(repo.paths.archivesDir);
+  // Seed a discovered test engine (built-in AI engines are no longer pre-populated)
+  repo.upsertDeviceEngine({
+    engine: 'antigravity',
+    displayName: 'Antigravity Test',
+    adapterKind: 'antigravity',
+    defaultModel: 'default',
+    defaultTimeoutSec: 300,
+    maxConcurrency: 3,
+    supportsStreaming: true,
+    enabled: true,
+    source: 'discovered',
+    updatedAt: new Date().toISOString(),
+  });
   return { dir, repo, vault };
 }
 

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { DeviceEngineConfig, EngineAdapterKind } from '../../shared/types.js';
+import { fetchAnthropicModels } from './anthropicAdapter.js';
 import { fetchOpenAiCompatibleModels } from './openAiCompatibleAdapter.js';
 import { parsePiModelList } from './piAdapter.js';
 import { spawnManagedProcess, whichBin } from './processRunner.js';
@@ -146,6 +147,18 @@ export async function discoverModelsForEngine(
         if (opts?.forceRefresh || !(config.availableModels && config.availableModels.length > 0)) {
           try {
             const fetched = await fetchOpenAiCompatibleModels(config.baseUrl, config.apiKey);
+            if (fetched.length > 0) liveModels = fetched;
+          } catch {
+            // ignore network errors during background probe
+          }
+        }
+      } else if (adapterKind === 'anthropic' && config.apiKey) {
+        if (opts?.forceRefresh || !(config.availableModels && config.availableModels.length > 0)) {
+          try {
+            const fetched = await fetchAnthropicModels(
+              config.baseUrl || 'https://api.anthropic.com',
+              config.apiKey,
+            );
             if (fetched.length > 0) liveModels = fetched;
           } catch {
             // ignore network errors during background probe

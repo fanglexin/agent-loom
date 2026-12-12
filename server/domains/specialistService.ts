@@ -260,9 +260,6 @@ export function removeSpecialistRole(
 ): { ok: boolean; removedId?: string; removedNodes: number; error?: string } {
   const sp = repo.getSpecialist(specialistId);
   if (!sp) return { ok: false, removedNodes: 0, error: `未找到专家角色 ${specialistId}` };
-  if (sp.isMetaInterviewer) {
-    return { ok: false, removedNodes: 0, error: '主考官角色受保护，不可直接删除' };
-  }
 
   const deleted = repo.deleteSpecialist(specialistId);
   if (!deleted) return { ok: false, removedNodes: 0, error: '删除角色失败' };

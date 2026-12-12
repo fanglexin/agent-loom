@@ -1,6 +1,10 @@
-# Agent Guild Studio
+# WorthyHall（集贤）
 
-Agent Guild Studio 是一个本机运行的多智能体协作工作台，用来把不同能力的 AI 专家组织成可视化任务流程，并在同一个地方执行、审阅和保存结果。
+<p align="left">
+  <img src="./public/logo.svg" alt="WorthyHall 集贤 Logo" width="72" height="72" />
+</p>
+
+WorthyHall（集贤）是一个本机运行的多智能体协作工作台，用来把不同能力的 AI 专家组织成可视化任务流程，并在同一个地方执行、审阅和保存结果。
 
 ## 它解决什么问题
 
@@ -48,7 +52,7 @@ pnpm dev
 
 ## 本地数据
 
-默认保存在项目的 `data/` 目录中：SQLite 数据库位于 `data/db/`，归档文件位于 `data/archives/`。可通过 `AGENT_GUILD_DATA_DIR` 改到其他本机目录。`data/` 被 Git 忽略；演示或排障时请注意里面包含实际运行数据。
+默认保存在项目的 `data/` 目录中：SQLite 数据库位于 `data/db/`，归档文件位于 `data/archives/`。可通过 `WORTHYHALL_DATA_DIR`（兼容 `AGENT_GUILD_DATA_DIR`）改到其他本机目录。`data/` 被 Git 忽略；演示或排障时请注意里面包含实际运行数据。
 
 ## 开发检查
 

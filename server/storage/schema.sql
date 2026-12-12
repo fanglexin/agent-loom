@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS device_engines (
   api_key TEXT,
   custom_args TEXT,
   available_models_json TEXT NOT NULL DEFAULT '[]',
+  enabled_models_json TEXT NOT NULL DEFAULT '[]',
   default_model TEXT NOT NULL DEFAULT 'default',
   default_timeout_sec INTEGER NOT NULL DEFAULT 300,
   max_concurrency INTEGER NOT NULL DEFAULT 2,

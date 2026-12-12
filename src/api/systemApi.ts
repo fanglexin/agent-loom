@@ -20,6 +20,7 @@ export interface CreateEnginePayload {
   binaryOverride?: string;
   customArgs?: string;
   availableModels?: string[];
+  enabledModels?: string[];
   defaultModel?: string;
   defaultTimeoutSec?: number;
   maxConcurrency?: number;
@@ -64,7 +65,12 @@ export const systemApi = {
         body: JSON.stringify({ engine }),
       },
     ),
-  fetchOpenAiModels: (params: { baseUrl?: string; apiKey?: string; engine?: string }) =>
+  fetchOpenAiModels: (params: {
+    baseUrl?: string;
+    apiKey?: string;
+    engine?: string;
+    adapterKind?: EngineAdapterKind;
+  }) =>
     requestJson<{ ok: boolean; models: string[]; error?: string }>('/api/engines/fetch-models', {
       method: 'POST',
       body: JSON.stringify(params),
@@ -88,8 +94,12 @@ export const systemApi = {
         displayName: item.displayName,
         binary: item.category === 'cli' ? item.binary : undefined,
         baseUrl: item.baseUrl,
+        customArgs: item.customArgs,
+        providerPreset: item.providerPreset,
+        envKeyName: item.envKeyName,
+        notes: item.notes,
         detectedModels: item.detectedModels,
-        defaultModel,
+        defaultModel: defaultModel || item.defaultModel,
       }),
     }),
 };
