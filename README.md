@@ -29,6 +29,8 @@ It's for you if you coordinate multiple AI roles or coding agents on real reposi
 
 Runs locally as a **Web Studio** (`http://127.0.0.1:4310`) or a **Tauri 2 Desktop App** on Windows, macOS, and Linux.
 
+![WorthyHall workflow editor showing parallel frontend and backend roles feeding a release review checkpoint](docs/images/workflow-studio.png)
+
 ## Quick start
 
 **1 · Install & run.** Requires **Node.js 22+** and **pnpm**:

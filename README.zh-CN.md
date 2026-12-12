@@ -29,6 +29,8 @@
 
 支持以 **Web 工作台**（`http://127.0.0.1:4310`）或 **Tauri 2 原生桌面应用** 运行于 Windows、macOS 和 Linux。
 
+![WorthyHall 工作流画布，前端和后端角色并行执行，随后汇入发布审校节点](docs/images/workflow-studio.png)
+
 ## 快速开始
 
 **1 · 安装并启动**。需要 **Node.js 22+** 和 **pnpm**：
