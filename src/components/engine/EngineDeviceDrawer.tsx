@@ -2,6 +2,7 @@ import { defineComponent, reactive, ref, watch } from 'vue';
 import type { EngineHealthInfo } from '../../../shared/types';
 import { systemApi } from '../../api/systemApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 
 export const EngineDeviceDrawer = defineComponent({
   name: 'EngineDeviceDrawer',
@@ -40,9 +41,16 @@ export const EngineDeviceDrawer = defineComponent({
           maxConcurrency: Number(d.maxConcurrency) || 2,
         });
         await store.refreshToolchain();
-        store.showToast(`已保存设备引擎「${item.displayName}」配置`);
+        store.showToast(
+          tx(
+            `已保存设备引擎「${item.displayName}」配置`,
+            `Saved configuration for local engine "${item.displayName}"`,
+          ),
+        );
       } catch (err) {
-        store.showToast(`保存失败：${(err as Error).message}`);
+        store.showToast(
+          tx(`保存失败：${(err as Error).message}`, `Save failed: ${(err as Error).message}`),
+        );
       } finally {
         savingEngine.value = '';
       }
@@ -51,7 +59,9 @@ export const EngineDeviceDrawer = defineComponent({
     async function reprobe() {
       await store.refreshToolchain();
       await store.refreshStorage();
-      store.showToast('已重新探测本地设备引擎与存储状态');
+      store.showToast(
+        tx('已重新探测本地设备引擎与存储状态', 'Re-probed local device engines and storage status'),
+      );
     }
 
     return () => {
@@ -69,23 +79,30 @@ export const EngineDeviceDrawer = defineComponent({
           <aside class="drawer-panel">
             <div class="drawer-header">
               <div>
-                <div class="drawer-title">本地设备引擎与永久存储中心</div>
+                <div class="drawer-title">
+                  {tx('本地设备引擎与永久存储中心', 'Local Device Engines & Storage Center')}
+                </div>
                 <div class="drawer-sub">
-                  引擎与本机 CLI 环境绑定，独立维护、永不删除；如需增删角色请前往「专家角色库」
+                  {tx(
+                    '引擎与本机 CLI 环境绑定，独立维护、永不删除；如需增删角色请前往「专家角色库」',
+                    'Engines are bound to local CLI environments and never deleted; manage roles in the Roles tab.',
+                  )}
                 </div>
               </div>
               <div style="display:flex;gap:6px;">
                 <button class="btn btn-sm" onClick={reprobe}>
-                  重新探测
+                  {tx('重新探测', 'Re-probe')}
                 </button>
                 <button class="btn btn-sm" onClick={() => (store.engineDrawerOpen.value = false)}>
-                  关闭
+                  {t('common.close')}
                 </button>
               </div>
             </div>
 
             <div class="drawer-body">
-              <div class="section-label">已接入执行引擎（可插拔 IEngineAdapter）</div>
+              <div class="section-label">
+                {tx('已接入执行引擎（可插拔 IEngineAdapter）', 'Connected Execution Engines (IEngineAdapter)')}
+              </div>
               <div style="display:flex;flex-direction:column;gap:10px;">
                 {engines.map((eng) => {
                   const d = drafts[eng.engine];
@@ -100,30 +117,32 @@ export const EngineDeviceDrawer = defineComponent({
                         </div>
                         <div style="display:flex;gap:6px;align-items:center;">
                           <span class={`pill ${eng.available ? 'pill-hired' : 'pill-probation'}`}>
-                            {eng.available ? '本机就绪' : '未检测到'}
+                            {eng.available ? tx('本机就绪', 'Ready') : tx('未检测到', 'Not detected')}
                           </span>
-                          <span class="pill pill-soft tabular">{boundRoles} 位专家挂载</span>
+                          <span class="pill pill-soft tabular">
+                            {tx(`${boundRoles} 位专家挂载`, `${boundRoles} bound role(s)`)}
+                          </span>
                         </div>
                       </div>
                       <div class="meta-line" style="margin-top:6px;">
-                        <span>路径：{eng.binary || '未解析'}</span>
-                        <span>版本：{eng.version || '-'}</span>
+                        <span>{tx('路径：', 'Path: ')}{eng.binary || tx('未解析', 'Unresolved')}</span>
+                        <span>{tx('版本：', 'Version: ')}{eng.version || '-'}</span>
                       </div>
 
                       {d && eng.engine !== 'deterministic' && (
                         <div class="engine-form-grid">
                           <label class="field-mini">
-                            <span>二进制覆盖路径（可选）</span>
+                            <span>{tx('二进制覆盖路径（可选）', 'Binary Path Override (optional)')}</span>
                             <input
                               class="input"
                               value={d.binaryOverride}
-                              placeholder="留空则自动探测本机路径"
+                              placeholder={tx('留空则自动探测本机路径', 'Leave empty to auto-detect local path')}
                               onInput={(e) => (d.binaryOverride = (e.target as HTMLInputElement).value)}
                             />
                           </label>
                           <div style="display:grid;grid-template-columns:1fr 96px 84px;gap:8px;">
                             <label class="field-mini">
-                              <span>默认模型</span>
+                              <span>{tx('默认模型', 'Default Model')}</span>
                               <input
                                 class="input"
                                 value={d.defaultModel}
@@ -131,7 +150,7 @@ export const EngineDeviceDrawer = defineComponent({
                               />
                             </label>
                             <label class="field-mini">
-                              <span>超时(秒)</span>
+                              <span>{tx('超时(秒)', 'Timeout (s)')}</span>
                               <input
                                 class="input tabular"
                                 type="number"
@@ -144,7 +163,7 @@ export const EngineDeviceDrawer = defineComponent({
                               />
                             </label>
                             <label class="field-mini">
-                              <span>并发上限</span>
+                              <span>{tx('并发上限', 'Max Conc.')}</span>
                               <input
                                 class="input tabular"
                                 type="number"
@@ -163,7 +182,9 @@ export const EngineDeviceDrawer = defineComponent({
                               disabled={savingEngine.value === eng.engine}
                               onClick={() => saveEngineConfig(eng)}
                             >
-                              {savingEngine.value === eng.engine ? '保存中…' : '保存引擎参数'}
+                              {savingEngine.value === eng.engine
+                                ? t('common.saving')
+                                : tx('保存引擎参数', 'Save Engine Config')}
                             </button>
                           </div>
                         </div>
@@ -176,52 +197,55 @@ export const EngineDeviceDrawer = defineComponent({
               {storage && (
                 <div class="storage-info-card">
                   <div class="section-label" style="margin-bottom:8px;">
-                    永久业务数据存储（SQLite WAL + FTS5 + 永久归档目录）
+                    {tx(
+                      '永久业务数据存储（SQLite WAL + FTS5 + 永久归档目录）',
+                      'Persistent Data Storage (SQLite WAL + FTS5 + Archives)',
+                    )}
                   </div>
                   <div class="storage-path-row">
-                    <span>SQLite 数据库：</span>
+                    <span>{tx('SQLite 数据库：', 'SQLite Database:')}</span>
                     <code>{storage.dbPath}</code>
                   </div>
                   <div class="storage-path-row">
-                    <span>永久归档目录：</span>
+                    <span>{tx('永久归档目录：', 'Archives Dir:')}</span>
                     <code>{storage.archivesDir}</code>
                   </div>
                   <div class="storage-path-row">
-                    <span>每日热备快照：</span>
+                    <span>{tx('每日热备快照：', 'Daily Backups:')}</span>
                     <code>{storage.backupsDir}</code>
                   </div>
                   <div class="storage-stats-grid tabular">
                     <div>
                       <strong>{storage.counts.specialists}</strong>
-                      <span>专家角色</span>
+                      <span>{tx('专家角色', 'Roles')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.interviewAttempts}</strong>
-                      <span>永久面试记录</span>
+                      <span>{tx('永久面试记录', 'Interviews')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.workflows}</strong>
-                      <span>编排图</span>
+                      <span>{tx('编排图', 'Workflows')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.lessons}</strong>
-                      <span>经验总条目</span>
+                      <span>{tx('经验总条目', 'Lessons')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.hardGates}</strong>
-                      <span>L3 硬门禁</span>
+                      <span>{tx('L3 硬门禁', 'L3 Hard Gates')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.workflowRuns}</strong>
-                      <span>运行归档</span>
+                      <span>{tx('运行归档', 'Archived Runs')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.artifacts}</strong>
-                      <span>永久最终产物</span>
+                      <span>{tx('永久最终产物', 'Artifacts')}</span>
                     </div>
                     <div>
                       <strong>{storage.counts.consultSessions}</strong>
-                      <span>单聊会话</span>
+                      <span>{tx('单聊会话', 'Consult Chats')}</span>
                     </div>
                   </div>
                 </div>

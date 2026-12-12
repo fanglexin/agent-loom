@@ -21,6 +21,7 @@ import { fsApi } from '../api/scheduleApi';
 import { pickDirectoryNativeBridge } from '../utils/nativeBridge';
 import { workflowsApi } from '../api/workflowsApi';
 import { useGuildStore } from '../composables/useGuildStore';
+import { t, tx } from '../i18n';
 
 export const MissionControlView = defineComponent({
   name: 'MissionControlView',
@@ -125,7 +126,7 @@ export const MissionControlView = defineComponent({
           }
         }
       } catch (err) {
-        store.showToast(`选择目录失败：${(err as Error).message}`);
+        store.showToast(tx(`选择目录失败：${(err as Error).message}`, `Failed to pick directory: ${(err as Error).message}`));
       }
     }
 
@@ -147,7 +148,7 @@ export const MissionControlView = defineComponent({
 
     async function handleSaveProjectProfile(): Promise<void> {
       if (!targetRepo.value.trim()) {
-        store.showToast('请先填写目标项目目录');
+        store.showToast(tx('请先填写目标项目目录', 'Please specify a target project directory first'));
         return;
       }
       try {
@@ -161,15 +162,15 @@ export const MissionControlView = defineComponent({
           },
           defaultPromptMode: promptMode.value,
         });
-        store.showToast('已保存为该目录的默认验收配置');
+        store.showToast(tx('已保存为该目录的默认验收配置', 'Saved as default verification profile for this directory'));
       } catch (err) {
-        store.showToast(`保存失败：${(err as Error).message}`);
+        store.showToast(tx(`保存失败：${(err as Error).message}`, `Save failed: ${(err as Error).message}`));
       }
     }
 
     async function handleDispatchSingle(): Promise<void> {
       if (!requirement.value.trim()) {
-        store.showToast('请填写任务目标或需求内容');
+        store.showToast(tx('请填写任务目标或需求内容', 'Please enter task goal or requirements'));
         return;
       }
       submitting.value = true;
@@ -188,10 +189,10 @@ export const MissionControlView = defineComponent({
         requirement.value = '';
         title.value = '';
         dispatchModalOpen.value = false;
-        store.showToast('任务已加入并发调度队列');
+        store.showToast(tx('任务已加入并发调度队列', 'Task added to concurrent dispatch queue'));
         await Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
       } catch (err) {
-        store.showToast(`派发失败：${(err as Error).message}`);
+        store.showToast(tx(`派发失败：${(err as Error).message}`, `Dispatch failed: ${(err as Error).message}`));
       } finally {
         submitting.value = false;
       }
@@ -199,7 +200,7 @@ export const MissionControlView = defineComponent({
 
     async function handleAiDecompose(): Promise<void> {
       if (bigGoalText.value.trim().length < 4) {
-        store.showToast('请先输入大目标描述');
+        store.showToast(tx('请先输入大目标描述', 'Please enter a high-level goal first'));
         return;
       }
       decomposing.value = true;
@@ -211,9 +212,14 @@ export const MissionControlView = defineComponent({
           dryRun: executionMode.value === 'dry_run',
         });
         decomposedDrafts.value = res.subtasks;
-        store.showToast(`已拆解出 ${res.subtasks.length} 个独立子任务，确认后可一键入队`);
+        store.showToast(
+          tx(
+            `已拆解出 ${res.subtasks.length} 个独立子任务，确认后可一键入队`,
+            `Decomposed into ${res.subtasks.length} independent subtask(s); review and enqueue`,
+          ),
+        );
       } catch (err) {
-        store.showToast(`拆解失败：${(err as Error).message}`);
+        store.showToast(tx(`拆解失败：${(err as Error).message}`, `Decompose failed: ${(err as Error).message}`));
       } finally {
         decomposing.value = false;
       }
@@ -225,7 +231,7 @@ export const MissionControlView = defineComponent({
         .map((l) => l.trim())
         .filter(Boolean)
         .map((line, i) => ({
-          title: `批量任务 #${i + 1}`,
+          title: tx(`批量任务 #${i + 1}`, `Batch Task #${i + 1}`),
           requirement: line,
           targetRepo: targetRepo.value.trim(),
         }));
@@ -240,7 +246,7 @@ export const MissionControlView = defineComponent({
           : itemsFromLines;
 
       if (items.length === 0) {
-        store.showToast('请先输入多行任务，或使用 AI 拆解生成子任务');
+        store.showToast(tx('请先输入多行任务，或使用 AI 拆解生成子任务', 'Enter multi-line tasks or use AI Decompose first'));
         return;
       }
 
@@ -259,10 +265,15 @@ export const MissionControlView = defineComponent({
         bigGoalText.value = '';
         decomposedDrafts.value = [];
         dispatchModalOpen.value = false;
-        store.showToast(`已将 ${res.runs.length} 个任务批量加入调度队列`);
+        store.showToast(
+          tx(
+            `已将 ${res.runs.length} 个任务批量加入调度队列`,
+            `Enqueued ${res.runs.length} task(s) into dispatch queue`,
+          ),
+        );
         await Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
       } catch (err) {
-        store.showToast(`批量派发失败：${(err as Error).message}`);
+        store.showToast(tx(`批量派发失败：${(err as Error).message}`, `Batch dispatch failed: ${(err as Error).message}`));
       } finally {
         submitting.value = false;
       }
@@ -272,13 +283,18 @@ export const MissionControlView = defineComponent({
       try {
         if (store.missionQueue.value.paused) {
           store.missionQueue.value = await missionsApi.resumeQueue();
-          store.showToast('已恢复并发派发');
+          store.showToast(tx('已恢复并发派发', 'Resumed concurrent dispatch'));
         } else {
           store.missionQueue.value = await missionsApi.pauseQueue();
-          store.showToast('已暂停新任务派发（运行中的任务不受影响）');
+          store.showToast(
+            tx(
+              '已暂停新任务派发（运行中的任务不受影响）',
+              'Paused new task dispatch (running tasks are unaffected)',
+            ),
+          );
         }
       } catch (err) {
-        store.showToast(`操作失败：${(err as Error).message}`);
+        store.showToast(tx(`操作失败：${(err as Error).message}`, `Operation failed: ${(err as Error).message}`));
       }
     }
 
@@ -286,10 +302,10 @@ export const MissionControlView = defineComponent({
       e.stopPropagation();
       try {
         await missionsApi.cancelQueued(runId);
-        store.showToast('已取消排队');
+        store.showToast(tx('已取消排队', 'Removed from queue'));
         await Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
       } catch (err) {
-        store.showToast(`取消失败：${(err as Error).message}`);
+        store.showToast(tx(`取消失败：${(err as Error).message}`, `Cancel failed: ${(err as Error).message}`));
       }
     }
 
@@ -297,10 +313,10 @@ export const MissionControlView = defineComponent({
       e.stopPropagation();
       try {
         await missionsApi.prioritize(runId);
-        store.showToast('已置顶优先调度');
+        store.showToast(tx('已置顶优先调度', 'Moved to front of queue'));
         await store.refreshRuns();
       } catch (err) {
-        store.showToast(`置顶失败：${(err as Error).message}`);
+        store.showToast(tx(`置顶失败：${(err as Error).message}`, `Prioritize failed: ${(err as Error).message}`));
       }
     }
 
@@ -308,10 +324,10 @@ export const MissionControlView = defineComponent({
       e?.stopPropagation();
       try {
         await workflowsApi.abortRun(runId);
-        store.showToast('已发送中止指令');
+        store.showToast(tx('已发送中止指令', 'Abort signal sent'));
         await store.refreshRuns();
       } catch (err) {
-        store.showToast(`中止失败：${(err as Error).message}`);
+        store.showToast(tx(`中止失败：${(err as Error).message}`, `Abort failed: ${(err as Error).message}`));
       }
     }
 
@@ -320,7 +336,9 @@ export const MissionControlView = defineComponent({
       const totalVerifyRounds = nodes.reduce((sum, n) => sum + (n.verificationRounds?.length || 0), 0);
       const allVerifiedPass =
         totalVerifyRounds > 0 && nodes.some((n) => n.verificationPassed === true) && run.status !== 'failed';
-      const repoLabel = run.targetRepo ? run.targetRepo.split(/[\\/]/).filter(Boolean).pop() || run.targetRepo : '通用目录';
+      const repoLabel = run.targetRepo
+        ? run.targetRepo.split(/[\\/]/).filter(Boolean).pop() || run.targetRepo
+        : tx('通用目录', 'General');
 
       return (
         <div
@@ -334,11 +352,11 @@ export const MissionControlView = defineComponent({
             </span>
             <div style="display:flex;gap:4px;flex-shrink:0;">
               <Tag color={run.promptMode === 'structured' ? 'blue' : 'green'} style="margin:0;font-size:11px;">
-                {run.promptMode === 'structured' ? '契约' : 'Native'}
+                {run.promptMode === 'structured' ? tx('契约', 'Structured') : 'Native'}
               </Tag>
               {run.executionMode === 'dry_run' && (
                 <Tag color="default" style="margin:0;font-size:11px;">
-                  演练
+                  {tx('演练', 'Dry Run')}
                 </Tag>
               )}
             </div>
@@ -372,8 +390,8 @@ export const MissionControlView = defineComponent({
               <ShieldCheck size={12} />
               <span>
                 {allVerifiedPass
-                  ? `自动验收通过（${totalVerifyRounds} 轮）`
-                  : `自动验收中/失败（已跑 ${totalVerifyRounds} 轮）`}
+                  ? tx(`自动验收通过（${totalVerifyRounds} 轮）`, `Verified (${totalVerifyRounds} round${totalVerifyRounds > 1 ? 's' : ''})`)
+                  : tx(`自动验收中/失败（已跑 ${totalVerifyRounds} 轮）`, `Verifying/Failed (${totalVerifyRounds} round${totalVerifyRounds > 1 ? 's' : ''})`)}
               </span>
             </div>
           )}
@@ -382,16 +400,16 @@ export const MissionControlView = defineComponent({
             {run.status === 'queued' && (
               <>
                 <Button size="small" onClick={(e: Event) => handlePrioritize(run.id, e)}>
-                  置顶
+                  {tx('置顶', 'Prioritize')}
                 </Button>
                 <Button size="small" danger onClick={(e: Event) => handleCancelQueued(run.id, e)}>
-                  取消排队
+                  {tx('取消排队', 'Dequeue')}
                 </Button>
               </>
             )}
             {(run.status === 'running' || run.status === 'verifying') && (
               <Button size="small" danger onClick={(e: Event) => handleAbortRun(run.id, e)}>
-                <Square size={11} style="margin-right:3px;" /> 中止
+                <Square size={11} style="margin-right:3px;" /> {tx('中止', 'Abort')}
               </Button>
             )}
             {run.status === 'waiting_approval' && (
@@ -403,7 +421,7 @@ export const MissionControlView = defineComponent({
                   store.openWorkflowDetail(run.workflowId, run.pendingApprovalNodeId, { runId: run.id, mode: 'run' });
                 }}
               >
-                去把关
+                {tx('去把关', 'Review')}
               </Button>
             )}
           </div>
@@ -423,13 +441,16 @@ export const MissionControlView = defineComponent({
               <div>
                 <div style="font-size:18px;font-weight:700;color:#09090b;display:flex;align-items:center;gap:8px;">
                   <Layers size={18} />
-                  <span>总控看板（Mission Control）</span>
+                  <span>{tx('总控看板（Mission Control）', 'Mission Control')}</span>
                   <Tag color="green" style="margin:0;font-weight:500;">
-                    默认 Native 原生模式 · 并发调度
+                    {tx('默认 Native 原生模式 · 并发调度', 'Native Mode · Concurrent Dispatch')}
                   </Tag>
                 </div>
                 <div style="font-size:12px;color:#71717a;margin-top:2px;">
-                  批量派发同/多目录任务 · 引擎并发池限流 + 同目录写防撞锁 · 确定性验收自动自修闭环
+                  {tx(
+                    '批量派发同/多目录任务 · 引擎并发池限流 + 同目录写防撞锁 · 确定性验收自动自修闭环',
+                    'Batch-dispatch across repos · Engine concurrency pools + directory write locks · Deterministic verification & auto-fix loop',
+                  )}
                 </div>
               </div>
 
@@ -441,7 +462,7 @@ export const MissionControlView = defineComponent({
                   }}
                   type="primary"
                 >
-                  <Plus size={14} style="margin-right:4px;vertical-align:-2px;" /> 速派任务
+                  <Plus size={14} style="margin-right:4px;vertical-align:-2px;" /> {tx('速派任务', 'Quick Dispatch')}
                 </Button>
                 <Button
                   onClick={() => {
@@ -449,16 +470,16 @@ export const MissionControlView = defineComponent({
                     dispatchModalOpen.value = true;
                   }}
                 >
-                  <Zap size={14} style="margin-right:4px;vertical-align:-2px;" /> 批量 / AI 拆解入队
+                  <Zap size={14} style="margin-right:4px;vertical-align:-2px;" /> {tx('批量 / AI 拆解入队', 'Batch / AI Decompose')}
                 </Button>
                 <Button onClick={togglePauseQueue}>
                   {q.paused ? (
                     <>
-                      <Play size={14} style="margin-right:4px;vertical-align:-2px;" /> 恢复派发
+                      <Play size={14} style="margin-right:4px;vertical-align:-2px;" /> {tx('恢复派发', 'Resume Queue')}
                     </>
                   ) : (
                     <>
-                      <Pause size={14} style="margin-right:4px;vertical-align:-2px;" /> 暂停派发
+                      <Pause size={14} style="margin-right:4px;vertical-align:-2px;" /> {tx('暂停派发', 'Pause Queue')}
                     </>
                   )}
                 </Button>
@@ -466,7 +487,7 @@ export const MissionControlView = defineComponent({
                   onClick={() => {
                     void Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
                   }}
-                  title="刷新看板"
+                  title={tx('刷新看板', 'Refresh board')}
                 >
                   <RefreshCw size={14} />
                 </Button>
@@ -475,7 +496,9 @@ export const MissionControlView = defineComponent({
 
             {/* Live Engine Concurrency Slots */}
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;color:#52525b;font-weight:500;">引擎并发槽位：</span>
+              <span style="font-size:12px;color:#52525b;font-weight:500;">
+                {tx('引擎并发槽位：', 'Engine Concurrency Slots:')}
+              </span>
               {q.engineSlots.map((slot) => (
                 <span
                   key={slot.engine}
@@ -491,17 +514,18 @@ export const MissionControlView = defineComponent({
                 class="tabular"
                 style="font-size:12px;padding:3px 10px;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;"
               >
-                排队中 <strong>{q.queuedCount}</strong> · 执行中 <strong>{q.runningCount}</strong>
+                {tx('排队中', 'Queued')} <strong>{q.queuedCount}</strong> · {tx('执行中', 'Running')}{' '}
+                <strong>{q.runningCount}</strong>
               </span>
               {q.lockedDirectories.length > 0 && (
                 <span
                   class="tabular"
                   style="font-size:12px;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;"
                 >
-                  目录写锁 <strong>{q.lockedDirectories.length}</strong>
+                  {tx('目录写锁', 'Write Locks')} <strong>{q.lockedDirectories.length}</strong>
                 </span>
               )}
-              {q.paused && <Tag color="orange">派发已暂停</Tag>}
+              {q.paused && <Tag color="orange">{tx('派发已暂停', 'Dispatch Paused')}</Tag>}
             </div>
           </div>
 
@@ -511,12 +535,14 @@ export const MissionControlView = defineComponent({
             <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
               <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
                 <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <Clock size={14} color="#b45309" /> 排队中（Queued）
+                  <Clock size={14} color="#b45309" /> {tx('排队中（Queued）', 'Queued')}
                 </span>
                 <span class="nav-badge tabular">{queuedRuns.value.length}</span>
               </div>
               {queuedRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">暂无排队任务</div>
+                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
+                  {tx('暂无排队任务', 'No queued tasks')}
+                </div>
               ) : (
                 queuedRuns.value.map(renderRunCard)
               )}
@@ -526,12 +552,14 @@ export const MissionControlView = defineComponent({
             <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
               <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
                 <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <Sparkles size={14} color="#2563eb" /> 执行与自检中
+                  <Sparkles size={14} color="#2563eb" /> {tx('执行与自检中', 'Running & Verifying')}
                 </span>
                 <span class="nav-badge tabular">{activeRuns.value.length}</span>
               </div>
               {activeRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">暂无运行中任务</div>
+                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
+                  {tx('暂无运行中任务', 'No active tasks')}
+                </div>
               ) : (
                 activeRuns.value.map(renderRunCard)
               )}
@@ -541,12 +569,14 @@ export const MissionControlView = defineComponent({
             <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
               <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
                 <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <CheckCircle2 size={14} color="#059669" /> 待我验收 / 已通过
+                  <CheckCircle2 size={14} color="#059669" /> {tx('待我验收 / 已通过', 'Review / Passed')}
                 </span>
                 <span class="nav-badge tabular">{readyForReviewRuns.value.length}</span>
               </div>
               {readyForReviewRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">暂无已完成任务</div>
+                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
+                  {tx('暂无已完成任务', 'No completed tasks')}
+                </div>
               ) : (
                 readyForReviewRuns.value.map(renderRunCard)
               )}
@@ -556,12 +586,14 @@ export const MissionControlView = defineComponent({
             <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
               <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
                 <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <XCircle size={14} color="#dc2626" /> 卡住需介入
+                  <XCircle size={14} color="#dc2626" /> {tx('卡住需介入', 'Blocked / Failed')}
                 </span>
                 <span class="nav-badge tabular">{blockedRuns.value.length}</span>
               </div>
               {blockedRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">无异常卡住任务</div>
+                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
+                  {tx('无异常卡住任务', 'No blocked tasks')}
+                </div>
               ) : (
                 blockedRuns.value.map(renderRunCard)
               )}
@@ -572,7 +604,11 @@ export const MissionControlView = defineComponent({
           <Modal
             open={dispatchModalOpen.value}
             onUpdate:open={(v: boolean) => (dispatchModalOpen.value = v)}
-            title={dispatchTab.value === 'single' ? '速派任务入队' : '批量 / AI 拆解任务入队'}
+            title={
+              dispatchTab.value === 'single'
+                ? tx('速派任务入队', 'Quick Dispatch Task')
+                : tx('批量 / AI 拆解任务入队', 'Batch / AI Decompose Dispatch')
+            }
             width={680}
             footer={null}
           >
@@ -583,27 +619,32 @@ export const MissionControlView = defineComponent({
                   size="small"
                   onClick={() => (dispatchTab.value = 'single')}
                 >
-                  单条速派
+                  {tx('单条速派', 'Single Task')}
                 </Button>
                 <Button
                   type={dispatchTab.value === 'batch' ? 'primary' : 'default'}
                   size="small"
                   onClick={() => (dispatchTab.value = 'batch')}
                 >
-                  批量粘贴 / AI 拆解
+                  {tx('批量粘贴 / AI 拆解', 'Batch / AI Decompose')}
                 </Button>
               </div>
 
               {/* Target directory */}
               <div>
-                <div style="font-size:12px;font-weight:600;margin-bottom:4px;">目标工作目录（支持同目录或不同目录）</div>
+                <div style="font-size:12px;font-weight:600;margin-bottom:4px;">
+                  {tx('目标工作目录（支持同目录或不同目录）', 'Target Workspace Directory')}
+                </div>
                 <div style="display:flex;gap:8px;">
                   <Input
                     value={targetRepo.value}
                     onUpdate:value={(v: string) => (targetRepo.value = v)}
-                    placeholder="例如 D:\edgeros\agent-guild（可留空做通用调研）"
+                    placeholder={tx(
+                      '例如 D:\\projects\\my-app（可留空做通用调研）',
+                      'e.g. D:\\projects\\my-app (optional for general research)',
+                    )}
                   />
-                  <Button onClick={handlePickDir}>选择目录</Button>
+                  <Button onClick={handlePickDir}>{tx('选择目录', 'Browse')}</Button>
                 </div>
                 {recentDirs.value.length > 0 && (
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
@@ -624,20 +665,22 @@ export const MissionControlView = defineComponent({
               {/* Executor & Prompt Mode */}
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
                 <div>
-                  <div style="font-size:12px;font-weight:600;margin-bottom:4px;">派发对象</div>
+                  <div style="font-size:12px;font-weight:600;margin-bottom:4px;">{tx('派发对象', 'Dispatch Target')}</div>
                   <Select
                     value={selectedTargetType.value}
                     onUpdate:value={(v: any) => (selectedTargetType.value = v)}
                     style="width:100%;"
                     options={[
-                      { label: '直派单个角色', value: 'specialist' },
-                      { label: '执行已有流程', value: 'workflow' },
+                      { label: tx('直派单个角色', 'Single Role'), value: 'specialist' },
+                      { label: tx('执行已有流程', 'Existing Workflow'), value: 'workflow' },
                     ]}
                   />
                 </div>
                 <div>
                   <div style="font-size:12px;font-weight:600;margin-bottom:4px;">
-                    {selectedTargetType.value === 'specialist' ? '执行角色' : '任务流程'}
+                    {selectedTargetType.value === 'specialist'
+                      ? tx('执行角色', 'Specialist')
+                      : tx('任务流程', 'Workflow')}
                   </div>
                   {selectedTargetType.value === 'specialist' ? (
                     <Select
@@ -658,14 +701,14 @@ export const MissionControlView = defineComponent({
                   )}
                 </div>
                 <div>
-                  <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Prompt 模式</div>
+                  <div style="font-size:12px;font-weight:600;margin-bottom:4px;">{tx('Prompt 模式', 'Prompt Mode')}</div>
                   <Select
                     value={promptMode.value}
                     onUpdate:value={(v: any) => (promptMode.value = v)}
                     style="width:100%;"
                     options={[
-                      { label: 'Native 精简原生（推荐）', value: 'native' },
-                      { label: 'Structured 专家契约', value: 'structured' },
+                      { label: tx('Native 精简原生（推荐）', 'Native (Recommended)'), value: 'native' },
+                      { label: tx('Structured 专家契约', 'Structured Contract'), value: 'structured' },
                     ]}
                   />
                 </div>
@@ -674,35 +717,44 @@ export const MissionControlView = defineComponent({
               {dispatchTab.value === 'single' ? (
                 <>
                   <div>
-                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">任务标题（可选）</div>
+                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">
+                      {tx('任务标题（可选）', 'Task Title (Optional)')}
+                    </div>
                     <Input
                       value={title.value}
                       onUpdate:value={(v: string) => (title.value = v)}
-                      placeholder="例如：修复登录页超时重试 Bug"
+                      placeholder={tx('例如：修复登录页超时重试 Bug', 'e.g. Fix login timeout retry bug')}
                     />
                   </div>
                   <div>
-                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">任务需求 / 指令</div>
+                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">
+                      {tx('任务需求 / 指令', 'Requirements / Instructions')}
+                    </div>
                     <Input.TextArea
                       value={requirement.value}
                       onUpdate:value={(v: string) => (requirement.value = v)}
                       rows={4}
-                      placeholder="直接描述要完成的目标、范围和注意事项..."
+                      placeholder={tx('直接描述要完成的目标、范围和注意事项...', 'Describe the goal, scope, and constraints…')}
                     />
                   </div>
                 </>
               ) : (
                 <>
                   <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-                    <div style="font-size:12px;font-weight:600;color:#0f172a;">方式 A：输入大目标，AI 自动拆解为多个独立子任务</div>
+                    <div style="font-size:12px;font-weight:600;color:#0f172a;">
+                      {tx('方式 A：输入大目标，AI 自动拆解为多个独立子任务', 'Option A: Enter a high-level goal for AI decomposition')}
+                    </div>
                     <div style="display:flex;gap:8px;">
                       <Input
                         value={bigGoalText.value}
                         onUpdate:value={(v: string) => (bigGoalText.value = v)}
-                        placeholder="例如：重构用户认证模块，包含后端接口、前端表单、单测与文档更新"
+                        placeholder={tx(
+                          '例如：重构用户认证模块，包含后端接口、前端表单、单测与文档更新',
+                          'e.g. Refactor auth module including API, login form, unit tests, and docs',
+                        )}
                       />
                       <Button loading={decomposing.value} onClick={handleAiDecompose}>
-                        AI 拆解
+                        {tx('AI 拆解', 'AI Decompose')}
                       </Button>
                     </div>
                     {decomposedDrafts.value.length > 0 && (
@@ -713,7 +765,7 @@ export const MissionControlView = defineComponent({
                             style="background:#fff;border:1px solid #e4e4e7;border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;"
                           >
                             <span>
-                              <strong>{d.title}</strong>：{d.requirement}
+                              <strong>{d.title}</strong>: {d.requirement}
                             </span>
                             <Button
                               size="small"
@@ -722,7 +774,7 @@ export const MissionControlView = defineComponent({
                                 decomposedDrafts.value = decomposedDrafts.value.filter((_, idx) => idx !== i);
                               }}
                             >
-                              移除
+                              {tx('移除', 'Remove')}
                             </Button>
                           </div>
                         ))}
@@ -730,12 +782,17 @@ export const MissionControlView = defineComponent({
                     )}
                   </div>
                   <div>
-                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">方式 B：直接批量粘贴（每行一条独立任务）</div>
+                    <div style="font-size:12px;font-weight:600;margin-bottom:4px;">
+                      {tx('方式 B：直接批量粘贴（每行一条独立任务）', 'Option B: Paste batch tasks (one per line)')}
+                    </div>
                     <Input.TextArea
                       value={batchLinesText.value}
                       onUpdate:value={(v: string) => (batchLinesText.value = v)}
                       rows={4}
-                      placeholder={'给 utils/date.ts 补全边界单测\n排查并修复列表页分页重置问题\n更新 README 中的接口说明'}
+                      placeholder={tx(
+                        '给 utils/date.ts 补全边界单测\n排查并修复列表页分页重置问题\n更新 README 中的接口说明',
+                        'Add edge-case unit tests for utils/date.ts\nFix pagination reset issue on list page\nUpdate API docs in README',
+                      )}
                     />
                   </div>
                 </>
@@ -749,10 +806,12 @@ export const MissionControlView = defineComponent({
                       checked={verificationEnabled.value}
                       onUpdate:checked={(v: any) => (verificationEnabled.value = Boolean(v))}
                     />
-                    <span style="font-size:12px;font-weight:600;">开启确定性验证闭环（Verification Harness）</span>
+                    <span style="font-size:12px;font-weight:600;">
+                      {tx('开启确定性验证闭环（Verification Harness）', 'Enable Deterministic Verification Harness')}
+                    </span>
                   </div>
                   <Button size="small" onClick={handleSaveProjectProfile}>
-                    保存为该目录默认配置
+                    {tx('保存为该目录默认配置', 'Save as Directory Default')}
                   </Button>
                 </div>
 
@@ -762,11 +821,14 @@ export const MissionControlView = defineComponent({
                       value={verificationCommandsText.value}
                       onUpdate:value={(v: string) => (verificationCommandsText.value = v)}
                       rows={2}
-                      placeholder={'每行一条验收命令，例如：\npnpm typecheck\npnpm test'}
+                      placeholder={tx(
+                        '每行一条验收命令，例如：\npnpm typecheck\npnpm test',
+                        'One verification command per line, e.g.:\npnpm typecheck\npnpm test',
+                      )}
                     />
                     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;">
                       <label style="display:inline-flex;align-items:center;gap:6px;">
-                        <span>最大自动修复轮数：</span>
+                        <span>{tx('最大自动修复轮数：', 'Max auto-fix rounds:')}</span>
                         <InputNumber
                           min={0}
                           max={10}
@@ -781,7 +843,7 @@ export const MissionControlView = defineComponent({
                           checked={runHardGates.value}
                           onUpdate:checked={(v: any) => (runHardGates.value = Boolean(v))}
                         />
-                        <span>同时运行 Hard Gates 静态门禁</span>
+                        <span>{tx('同时运行 Hard Gates 静态门禁', 'Also run Hard Gates static checks')}</span>
                       </label>
                     </div>
                   </>
@@ -796,7 +858,7 @@ export const MissionControlView = defineComponent({
                       checked={bypassApprovals.value}
                       onUpdate:checked={(v: any) => (bypassApprovals.value = Boolean(v))}
                     />
-                    <span>跳过中间人工审批（依赖自动验收）</span>
+                    <span>{tx('跳过中间人工审批（依赖自动验收）', 'Bypass intermediate approvals (rely on auto-verification)')}</span>
                   </label>
                   <Select
                     size="small"
@@ -804,20 +866,22 @@ export const MissionControlView = defineComponent({
                     onUpdate:value={(v: any) => (executionMode.value = v)}
                     style="width:110px;"
                     options={[
-                      { label: '真实执行', value: 'live' },
-                      { label: '演练模式', value: 'dry_run' },
+                      { label: tx('真实执行', 'Live Run'), value: 'live' },
+                      { label: tx('演练模式', 'Dry Run'), value: 'dry_run' },
                     ]}
                   />
                 </div>
 
                 <div style="display:flex;gap:8px;">
-                  <Button onClick={() => (dispatchModalOpen.value = false)}>取消</Button>
+                  <Button onClick={() => (dispatchModalOpen.value = false)}>{t('common.cancel')}</Button>
                   <Button
                     type="primary"
                     loading={submitting.value}
                     onClick={dispatchTab.value === 'single' ? handleDispatchSingle : handleDispatchBatch}
                   >
-                    {dispatchTab.value === 'single' ? '立即入队执行' : '批量入队执行'}
+                    {dispatchTab.value === 'single'
+                      ? tx('立即入队执行', 'Dispatch Now')
+                      : tx('批量入队执行', 'Dispatch Batch')}
                   </Button>
                 </div>
               </div>
@@ -828,25 +892,25 @@ export const MissionControlView = defineComponent({
           <Drawer
             open={Boolean(run)}
             onClose={() => (inspectingRunId.value = '')}
-            title={run ? `${run.workflowName}（${run.id}）` : ''}
+            title={run ? `${run.workflowName} (${run.id})` : ''}
             width={640}
           >
             {run && (
               <div style="display:flex;flex-direction:column;gap:14px;">
                 <div style="background:#f4f4f5;border-radius:8px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:4px;">
                   <div>
-                    <strong>状态：</strong>
+                    <strong>{tx('状态：', 'Status: ')}</strong>
                     <Tag>{run.status}</Tag>
                     <Tag color={run.promptMode === 'structured' ? 'blue' : 'green'}>
                       {run.promptMode === 'structured' ? 'Structured' : 'Native'}
                     </Tag>
                   </div>
                   <div>
-                    <strong>目标目录：</strong>
-                    {run.targetRepo || '未指定'}
+                    <strong>{tx('目标目录：', 'Workspace: ')}</strong>
+                    {run.targetRepo || tx('未指定', 'Not set')}
                   </div>
                   <div>
-                    <strong>需求：</strong>
+                    <strong>{tx('需求：', 'Requirement: ')}</strong>
                     {run.requirement}
                   </div>
                 </div>
@@ -858,7 +922,7 @@ export const MissionControlView = defineComponent({
                   >
                     <div style="display:flex;align-items:center;justify-content:space-between;">
                       <strong style="font-size:13px;">
-                        {node.label}（{node.engine}）
+                        {node.label} ({node.engine})
                       </strong>
                       <Tag
                         color={
@@ -883,7 +947,9 @@ export const MissionControlView = defineComponent({
 
                     {node.verificationRounds && node.verificationRounds.length > 0 && (
                       <div style="display:flex;flex-direction:column;gap:6px;">
-                        <div style="font-size:12px;font-weight:600;color:#27272a;">确定性验收轨迹：</div>
+                        <div style="font-size:12px;font-weight:600;color:#27272a;">
+                          {tx('确定性验收轨迹：', 'Verification Trajectory:')}
+                        </div>
                         {node.verificationRounds.map((vr) => (
                           <div
                             key={vr.round}
@@ -892,7 +958,8 @@ export const MissionControlView = defineComponent({
                             };background:${vr.passed ? '#ecfdf5' : '#fef2f2'};`}
                           >
                             <div style="font-weight:600;">
-                              第 {vr.round} 轮：{vr.passed ? '✅ 通过' : '❌ 未通过'} — {vr.summary}
+                              {tx(`第 ${vr.round} 轮：`, `Round ${vr.round}: `)}
+                              {vr.passed ? tx('✅ 通过', '✅ Passed') : tx('❌ 未通过', '❌ Failed')} — {vr.summary}
                             </div>
                             {vr.commands.map((c, idx) => (
                               <div key={idx} style="margin-top:4px;font-family:monospace;font-size:11px;">

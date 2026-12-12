@@ -11,18 +11,30 @@ import {
 } from 'ant-design-vue';
 import { computed, defineComponent, ref } from 'vue';
 import type { DagWorkflow, WorkflowRunRecord } from '../../../shared/types';
+import { t, tx } from '../../i18n';
 
 type RunStatusFilter = 'all' | 'active' | 'action' | 'passed' | 'failed_or_aborted';
 
-const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
-  running: { label: '执行中', color: 'processing' },
-  waiting_input: { label: '待补资源', color: 'warning' },
-  waiting_approval: { label: '待审校', color: 'warning' },
-  passed: { label: '已通过', color: 'success' },
-  degraded: { label: '降级', color: 'orange' },
-  failed: { label: '失败', color: 'error' },
-  aborted: { label: '已中止', color: 'default' },
-};
+function getRunStatusMeta(status: string): { label: string; color: string } {
+  switch (status) {
+    case 'running':
+      return { label: tx('执行中', 'Running'), color: 'processing' };
+    case 'waiting_input':
+      return { label: tx('待补资源', 'Needs Input'), color: 'warning' };
+    case 'waiting_approval':
+      return { label: tx('待审校', 'Needs Review'), color: 'warning' };
+    case 'passed':
+      return { label: tx('已通过', 'Passed'), color: 'success' };
+    case 'degraded':
+      return { label: tx('降级', 'Degraded'), color: 'orange' };
+    case 'failed':
+      return { label: tx('失败', 'Failed'), color: 'error' };
+    case 'aborted':
+      return { label: tx('已中止', 'Aborted'), color: 'default' };
+    default:
+      return { label: status, color: 'default' };
+  }
+}
 
 function isActiveStatus(status: WorkflowRunRecord['status']): boolean {
   return status === 'running' || status === 'waiting_approval' || status === 'waiting_input';
@@ -114,20 +126,20 @@ export const WorkflowRunHistoryPanel = defineComponent({
         {props.sidebarMode && (
           <div class="run-queue-header">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-              <strong style="font-size:13px;white-space:nowrap;">运行记录</strong>
+              <strong style="font-size:13px;white-space:nowrap;">{tx('运行记录', 'Run History')}</strong>
               {activeCount.value > 0 && (
                 <Tag color="processing" style="margin:0;font-size:11px;line-height:18px;">
-                  {activeCount.value} 进行中
+                  {tx(`${activeCount.value} 进行中`, `${activeCount.value} active`)}
                 </Tag>
               )}
               {actionCount.value > 0 && (
                 <Tag color="warning" style="margin:0;font-size:11px;line-height:18px;">
-                  {actionCount.value} 待处理
+                  {tx(`${actionCount.value} 待处理`, `${actionCount.value} pending`)}
                 </Tag>
               )}
             </div>
             <Button type="primary" size="small" onClick={() => emit('new-run')}>
-              + 新需求
+              {tx('+ 新需求', '+ New Run')}
             </Button>
           </div>
         )}
@@ -139,13 +151,13 @@ export const WorkflowRunHistoryPanel = defineComponent({
               size="small"
               allowClear
               value={keyword.value}
-              placeholder="搜索需求标题…"
+              placeholder={tx('搜索需求标题…', 'Search requirement…')}
               onUpdate:value={(v: string) => (keyword.value = v)}
             />
             <Button
               size="small"
               loading={props.loading}
-              title="刷新运行记录"
+              title={tx('刷新运行记录', 'Refresh run history')}
               onClick={() => emit('refresh')}
             >
               ↻
@@ -159,18 +171,18 @@ export const WorkflowRunHistoryPanel = defineComponent({
               value={statusFilter.value}
               onUpdate:value={(v: unknown) => (statusFilter.value = (v as RunStatusFilter) || 'all')}
               options={[
-                { value: 'all', label: `全部 (${props.runs.length})` },
-                { value: 'action', label: `待处理 (${actionCount.value})` },
-                { value: 'active', label: `进行中 (${activeCount.value})` },
-                { value: 'passed', label: '已通过' },
-                { value: 'failed_or_aborted', label: '失败/中止' },
+                { value: 'all', label: `${t('common.all')} (${props.runs.length})` },
+                { value: 'action', label: tx(`待处理 (${actionCount.value})`, `Pending (${actionCount.value})`) },
+                { value: 'active', label: tx(`进行中 (${activeCount.value})`, `Active (${activeCount.value})`) },
+                { value: 'passed', label: tx('已通过', 'Passed') },
+                { value: 'failed_or_aborted', label: tx('失败/中止', 'Failed/Aborted') },
               ]}
             />
             <Checkbox
               checked={hideDryRun.value}
               onUpdate:checked={(v: boolean) => (hideDryRun.value = v)}
             >
-              <span style="font-size:11.5px;color:var(--text-secondary);">隐藏模拟</span>
+              <span style="font-size:11.5px;color:var(--text-secondary);">{tx('隐藏模拟', 'Hide dry runs')}</span>
             </Checkbox>
           </div>
         </div>
@@ -185,13 +197,17 @@ export const WorkflowRunHistoryPanel = defineComponent({
             <div style="padding:20px 8px;">
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={props.runs.length === 0 ? '暂无运行记录' : '无匹配记录'}
+                description={
+                  props.runs.length === 0
+                    ? tx('暂无运行记录', 'No runs yet')
+                    : tx('无匹配记录', 'No matching runs')
+                }
               />
             </div>
           ) : (
             <div class="run-compact-list">
               {filteredRuns.value.map((run) => {
-                const meta = RUN_STATUS_META[run.status] || { label: run.status, color: 'default' };
+                const meta = getRunStatusMeta(run.status);
                 const nodes = Object.values(run.nodes || {});
                 const doneCount = nodes.filter(
                   (n) => n.status === 'passed' || n.status === 'degraded',
@@ -201,7 +217,7 @@ export const WorkflowRunHistoryPanel = defineComponent({
                 const isNeedsAction =
                   run.status === 'waiting_approval' || run.status === 'waiting_input';
                 const titleText =
-                  (run.requirement || '').trim().split(/\r?\n/)[0] || '（无标题需求）';
+                  (run.requirement || '').trim().split(/\r?\n/)[0] || tx('（无标题需求）', '(Untitled request)');
 
                 return (
                   <div
@@ -224,7 +240,7 @@ export const WorkflowRunHistoryPanel = defineComponent({
                       <span class="tabular">
                         {formatCompactTime(run.startedAt)}
                         {nodes.length > 0 ? ` · ${doneCount}/${nodes.length}` : ''}
-                        {run.executionMode === 'dry_run' ? ' · 模拟' : ''}
+                        {run.executionMode === 'dry_run' ? tx(' · 模拟', ' · Dry run') : ''}
                       </span>
                       <span
                         class="run-compact-ops"
@@ -236,13 +252,13 @@ export const WorkflowRunHistoryPanel = defineComponent({
                           style="padding:0 4px;height:18px;font-size:11px;"
                           onClick={() => emit('reuse-requirement', run)}
                         >
-                          复用
+                          {tx('复用', 'Reuse')}
                         </Button>
                         {isRunningNow && (
                           <Popconfirm
-                            title="确认终止这条正在进行的运行吗？"
-                            okText="确认终止"
-                            cancelText="取消"
+                            title={tx('确认终止这条正在进行的运行吗？', 'Abort this active run?')}
+                            okText={tx('确认终止', 'Abort')}
+                            cancelText={t('common.cancel')}
                             okType="danger"
                             onConfirm={() => emit('abort-run', run.id)}
                           >
@@ -252,7 +268,7 @@ export const WorkflowRunHistoryPanel = defineComponent({
                               size="small"
                               style="padding:0 4px;height:18px;font-size:11px;"
                             >
-                              终止
+                              {tx('终止', 'Abort')}
                             </Button>
                           </Popconfirm>
                         )}

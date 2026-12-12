@@ -1,3 +1,4 @@
+import { tx } from '../../i18n';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { computed, defineComponent } from 'vue';
@@ -37,7 +38,7 @@ export const MarkdownView = defineComponent({
       if (!html.value) {
         return (
           <div class={`${boxClass} ${props.streaming ? 'is-streaming' : ''}`}>
-            <span style="color:var(--text-muted);">{props.emptyText || '（暂无内容）'}</span>
+            <span style="color:var(--text-muted);">{props.emptyText || tx('（暂无内容）', '(No content)')}</span>
           </div>
         );
       }

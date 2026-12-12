@@ -8,13 +8,25 @@ import type {
 } from '../../../shared/types';
 import { workflowsApi } from '../../api/workflowsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 import { AgentLoadingBanner, useAgentTaskTimer } from '../common/AgentLoadingBanner';
 
-const EXAMPLE_IDEAS = [
-  '做一个带 RBAC 权限管理的用户后台，需要架构设计、代码实现和红队安全审计',
-  '每周汇总竞品动态、提炼核心差异点并输出产品迭代建议与评审纪要',
-  '排查线上接口慢查询与内存泄漏，给出定位报告、修复方案与回归验收清单',
-];
+function getExampleIdeas(): string[] {
+  return [
+    tx(
+      '做一个带 RBAC 权限管理的用户后台，需要架构设计、代码实现和红队安全审计',
+      'Build a user admin portal with RBAC permissions, including architecture design, implementation, and red-team security audit',
+    ),
+    tx(
+      '每周汇总竞品动态、提炼核心差异点并输出产品迭代建议与评审纪要',
+      'Weekly competitor digest with key differentiators, product iteration recommendations, and review notes',
+    ),
+    tx(
+      '排查线上接口慢查询与内存泄漏，给出定位报告、修复方案与回归验收清单',
+      'Investigate production API slow queries and memory leaks, producing a root-cause report, fix plan, and regression checklist',
+    ),
+  ];
+}
 
 export const QuickGenerateWorkflowModal = defineComponent({
   name: 'QuickGenerateWorkflowModal',
@@ -61,14 +73,16 @@ export const QuickGenerateWorkflowModal = defineComponent({
     async function runPlanRoles(dryRun = false, withFeedback = false) {
       const cleanIdea = idea.value.trim();
       if (cleanIdea.length < 3) {
-        store.showToast('请至少用 3 个字描述你想编排的任务目标');
+        store.showToast(tx('请至少用 3 个字描述你想编排的任务目标', 'Please describe your workflow goal (at least 3 characters)'));
         return;
       }
       busy.value = 'roles';
-      const primaryLabel = store.primaryEngine.value?.displayName || '主 Agent';
+      const primaryLabel = store.primaryEngine.value?.displayName || tx('主 Agent', 'Primary Agent');
       try {
         const res = await taskTimer.run(
-          dryRun ? '演练模式规划角色' : `${primaryLabel} 匹配现成角色并分析缺口`,
+          dryRun
+            ? tx('演练模式规划角色', 'Planning roles (dry run)')
+            : tx(`${primaryLabel} 匹配现成角色并分析缺口`, `${primaryLabel} matching existing roles & identifying gaps`),
           (signal) =>
             workflowsApi.planRoles(
               {
@@ -95,9 +109,9 @@ export const QuickGenerateWorkflowModal = defineComponent({
         step.value = 1;
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
-          store.showToast('已取消角色规划');
+          store.showToast(tx('已取消角色规划', 'Role planning cancelled'));
         } else {
-          store.showToast(`规划角色失败：${(err as Error).message}`);
+          store.showToast(tx(`规划角色失败：${(err as Error).message}`, `Role planning failed: ${(err as Error).message}`));
         }
       } finally {
         busy.value = '';
@@ -109,13 +123,21 @@ export const QuickGenerateWorkflowModal = defineComponent({
       const sp = spMap.value.get(addExistingId.value);
       if (!sp) return;
       if (rolePlan.value.matchedRoles.some((m) => m.specialistId === sp.id)) {
-        store.showToast(`角色「${sp.personaName || sp.name}」已在参与列表中`);
+        store.showToast(
+          tx(
+            `角色「${sp.personaName || sp.name}」已在参与列表中`,
+            `Role "${sp.personaName || sp.name}" is already in the roster`,
+          ),
+        );
         return;
       }
       rolePlan.value.matchedRoles.push({
         specialistId: sp.id,
-        assignedDuty: `负责「${idea.value.trim().slice(0, 20)}」中的${sp.name}环节`,
-        matchReason: '用户手动加入的现成角色',
+        assignedDuty: tx(
+          `负责「${idea.value.trim().slice(0, 20)}」中的${sp.name}环节`,
+          `Handle ${sp.name} responsibilities for "${idea.value.trim().slice(0, 20)}"`,
+        ),
+        matchReason: tx('用户手动加入的现成角色', 'Manually added existing role'),
         selected: true,
       });
       addExistingId.value = '';
@@ -178,14 +200,16 @@ export const QuickGenerateWorkflowModal = defineComponent({
     async function runPlanDag(dryRun = false, withFeedback = false) {
       const confirmedRoles = buildConfirmedRoleRefs();
       if (confirmedRoles.length === 0) {
-        store.showToast('请至少勾选 1 个复用或新建角色');
+        store.showToast(tx('请至少勾选 1 个复用或新建角色', 'Select at least 1 existing or new role'));
         return;
       }
       busy.value = 'dag';
-      const primaryLabel = store.primaryEngine.value?.displayName || '主 Agent';
+      const primaryLabel = store.primaryEngine.value?.displayName || tx('主 Agent', 'Primary Agent');
       try {
         const res = await taskTimer.run(
-          dryRun ? '演练模式生成默认流程' : `${primaryLabel} 编排默认任务流程 DAG`,
+          dryRun
+            ? tx('演练模式生成默认流程', 'Generating default DAG (dry run)')
+            : tx(`${primaryLabel} 编排默认任务流程 DAG`, `${primaryLabel} designing workflow DAG`),
           (signal) =>
             workflowsApi.planDag(
               {
@@ -203,9 +227,9 @@ export const QuickGenerateWorkflowModal = defineComponent({
         step.value = 2;
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
-          store.showToast('已取消流程生成');
+          store.showToast(tx('已取消流程生成', 'Workflow generation cancelled'));
         } else {
-          store.showToast(`生成流程失败：${(err as Error).message}`);
+          store.showToast(tx(`生成流程失败：${(err as Error).message}`, `Workflow generation failed: ${(err as Error).message}`));
         }
       } finally {
         busy.value = '';
@@ -215,7 +239,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
     async function handleCommit() {
       if (!dagPlan.value || !rolePlan.value) return;
       if (dagPlan.value.nodes.length === 0) {
-        store.showToast('流程至少需要保留 1 个节点');
+        store.showToast(tx('流程至少需要保留 1 个节点', 'Workflow must keep at least 1 node'));
         return;
       }
       committing.value = true;
@@ -233,7 +257,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
           }));
 
         const res = await workflowsApi.commitGenerated({
-          name: dagPlan.value.name.trim() || '新建协作流程',
+          name: dagPlan.value.name.trim() || tx('新建协作流程', 'New Workflow'),
           description: dagPlan.value.description.trim(),
           entryMode: dagPlan.value.entryMode,
           newRoles,
@@ -248,14 +272,19 @@ export const QuickGenerateWorkflowModal = defineComponent({
         ]);
         store.openWorkflowDetail(res.workflow.id, '__START__');
         store.showToast(
-          `✅ 已创建流程「${res.workflow.name}」${
-            res.createdSpecialists.length > 0 ? `并新建 ${res.createdSpecialists.length} 个角色` : ''
-          }`,
+          tx(
+            `✅ 已创建流程「${res.workflow.name}」${
+              res.createdSpecialists.length > 0 ? `并新建 ${res.createdSpecialists.length} 个角色` : ''
+            }`,
+            `✅ Created workflow "${res.workflow.name}"${
+              res.createdSpecialists.length > 0 ? ` with ${res.createdSpecialists.length} new role(s)` : ''
+            }`,
+          ),
         );
         emit('created', res.workflow);
         emit('close');
       } catch (err) {
-        store.showToast(`落库失败：${(err as Error).message}`);
+        store.showToast(tx(`落库失败：${(err as Error).message}`, `Failed to save: ${(err as Error).message}`));
       } finally {
         committing.value = false;
       }
@@ -265,7 +294,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
       const existing = spMap.value.get(roleRefId);
       if (existing) {
         return {
-          label: '复用现成',
+          label: tx('复用现成', 'Existing'),
           cls: 'pill-soft',
           roleName: existing.personaName || existing.name,
         };
@@ -273,12 +302,15 @@ export const QuickGenerateWorkflowModal = defineComponent({
       const proposed = rolePlan.value?.proposedNewRoles.find((p) => p.tempId === roleRefId);
       if (proposed) {
         return {
-          label: proposed.hireMode === 'hired' ? '新建 · 一键上岗' : '新建 · 待面试上岗',
+          label:
+            proposed.hireMode === 'hired'
+              ? tx('新建 · 一键上岗', 'New · Direct Hire')
+              : tx('新建 · 待面试上岗', 'New · Candidate'),
           cls: proposed.hireMode === 'hired' ? 'pill-hired' : 'pill-candidate',
           roleName: proposed.draft.personaName || proposed.draft.name,
         };
       }
-      return { label: '角色', cls: 'pill-soft', roleName: roleRefId };
+      return { label: tx('角色', 'Role'), cls: 'pill-soft', roleName: roleRefId };
     }
 
     function setAllProposedHireMode(mode: 'hired' | 'candidate') {
@@ -316,11 +348,21 @@ export const QuickGenerateWorkflowModal = defineComponent({
           <div class="modal-card modal-card-lg" style="max-width:860px;max-height:90vh;display:flex;flex-direction:column;">
             <div class="drawer-header">
               <div>
-                <div class="drawer-title">✨ 一句话生成任务流程（两段式确认）</div>
+                <div class="drawer-title">
+                  {tx('✨ 一句话生成任务流程（两段式确认）', '✨ Generate Workflow from Prompt (2-Step Confirm)')}
+                </div>
                 <div class="drawer-sub">
-                  当前主 Agent：
-                  <strong>{primary ? `${primary.displayName} (${primary.config.defaultModel || 'default'})` : '未配置'}</strong>
-                  {' · '}先匹配现成角色，缺失再抽象新角色，最后生成默认流程，每步均由你确认
+                  {tx('当前主 Agent：', 'Primary Agent: ')}
+                  <strong>
+                    {primary
+                      ? `${primary.displayName} (${primary.config.defaultModel || 'default'})`
+                      : tx('未配置', 'Not configured')}
+                  </strong>
+                  {' · '}
+                  {tx(
+                    '先匹配现成角色，缺失再抽象新角色，最后生成默认流程，每步均由你确认',
+                    'Matches existing roles first, proposes new ones for gaps, then builds the DAG—confirmed at each step',
+                  )}
                 </div>
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
@@ -332,22 +374,28 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       store.activeTab.value = 'agents';
                     }}
                   >
-                    去配置主 Agent
+                    {tx('去配置主 Agent', 'Configure Primary Agent')}
                   </button>
                 )}
                 <button class="btn btn-sm" disabled={Boolean(busy.value) || committing.value} onClick={() => emit('close')}>
-                  关闭
+                  {t('common.close')}
                 </button>
               </div>
             </div>
 
             {/* Step Indicator */}
             <div style="display:flex;gap:8px;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--bg-subtle);font-size:12px;">
-              <span class={`pill ${step.value === 0 ? 'pill-hired' : 'pill-soft'}`}>1. 描述任务目标</span>
+              <span class={`pill ${step.value === 0 ? 'pill-hired' : 'pill-soft'}`}>
+                {tx('1. 描述任务目标', '1. Describe Goal')}
+              </span>
               <span style="color:var(--text-muted);">→</span>
-              <span class={`pill ${step.value === 1 ? 'pill-hired' : 'pill-soft'}`}>2. 确认角色阵容（复用 + 新建）</span>
+              <span class={`pill ${step.value === 1 ? 'pill-hired' : 'pill-soft'}`}>
+                {tx('2. 确认角色阵容（复用 + 新建）', '2. Confirm Roles (Reuse + New)')}
+              </span>
               <span style="color:var(--text-muted);">→</span>
-              <span class={`pill ${step.value === 2 ? 'pill-hired' : 'pill-soft'}`}>3. 确认默认任务流程</span>
+              <span class={`pill ${step.value === 2 ? 'pill-hired' : 'pill-soft'}`}>
+                {tx('3. 确认默认任务流程', '3. Confirm Workflow DAG')}
+              </span>
             </div>
 
             <div class="modal-body" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:14px;">
@@ -366,26 +414,29 @@ export const QuickGenerateWorkflowModal = defineComponent({
               {step.value === 0 && (
                 <div style="display:flex;flex-direction:column;gap:12px;">
                   <label class="field-mini">
-                    <span>用一句话描述你想完成的任务或长期工作流 *</span>
+                    <span>{tx('用一句话描述你想完成的任务或长期工作流 *', 'Describe the task or recurring workflow in one sentence *')}</span>
                     <textarea
                       class="textarea"
                       rows={3}
                       value={idea.value}
-                      placeholder="例如：做一个带权限控制的用户管理后台，需要架构设计、前后端实现和红队安全审计"
+                      placeholder={tx(
+                        '例如：做一个带权限控制的用户管理后台，需要架构设计、前后端实现和红队安全审计',
+                        'e.g. Build a user management portal with RBAC, architecture design, implementation, and red-team audit',
+                      )}
                       onInput={(e) => (idea.value = (e.target as HTMLTextAreaElement).value)}
                     />
                   </label>
 
                   <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-                    <span style="font-size:11.5px;color:var(--text-muted);">示例：</span>
-                    {EXAMPLE_IDEAS.map((ex) => (
+                    <span style="font-size:11.5px;color:var(--text-muted);">{tx('示例：', 'Examples:')}</span>
+                    {getExampleIdeas().map((ex) => (
                       <button
                         key={ex}
                         type="button"
                         class="preset-chip sm"
                         onClick={() => (idea.value = ex)}
                       >
-                        {ex.slice(0, 22)}…
+                        {ex.slice(0, 26)}…
                       </button>
                     ))}
                   </div>
@@ -397,7 +448,12 @@ export const QuickGenerateWorkflowModal = defineComponent({
                         checked={preferExisting.value}
                         onChange={(e) => (preferExisting.value = (e.target as HTMLInputElement).checked)}
                       />
-                      <span>优先匹配并复用现有角色库（{availableExistingSpecialists.value.length} 位可用）</span>
+                      <span>
+                        {tx(
+                          `优先匹配并复用现有角色库（${availableExistingSpecialists.value.length} 位可用）`,
+                          `Prefer existing roles (${availableExistingSpecialists.value.length} available)`,
+                        )}
+                      </span>
                     </label>
                     <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
                       <input
@@ -407,7 +463,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                           (defaultRequireApproval.value = (e.target as HTMLInputElement).checked)
                         }
                       />
-                      <span>关键节点默认开启人工审校把关</span>
+                      <span>{tx('关键节点默认开启人工审校把关', 'Enable human approval gates on key nodes by default')}</span>
                     </label>
                   </div>
                 </div>
@@ -417,10 +473,12 @@ export const QuickGenerateWorkflowModal = defineComponent({
               {step.value === 1 && rolePlan.value && (
                 <div style="display:flex;flex-direction:column;gap:14px;">
                   <div class="module-inherit-banner">
-                    <strong>主 Agent 拆解思路：</strong>
+                    <strong>{tx('主 Agent 拆解思路：', 'Primary Agent Plan: ')}</strong>
                     {rolePlan.value.taskSummary}
                     {rolePlan.value.usedFallback && (
-                      <span style="margin-left:8px;color:var(--warning);">（演练/兜底模式，可继续微调）</span>
+                      <span style="margin-left:8px;color:var(--warning);">
+                        {tx('（演练/兜底模式，可继续微调）', '(Dry-run / fallback mode; feel free to adjust)')}
+                      </span>
                     )}
                   </div>
 
@@ -428,7 +486,10 @@ export const QuickGenerateWorkflowModal = defineComponent({
                   <div class="contract-preview-card">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
                       <div class="section-label" style="margin:0;">
-                        ✅ 优先匹配的现成角色（{rolePlan.value.matchedRoles.filter((m) => m.selected).length} / {rolePlan.value.matchedRoles.length}）
+                        {tx(
+                          `✅ 优先匹配的现成角色（${rolePlan.value.matchedRoles.filter((m) => m.selected).length} / ${rolePlan.value.matchedRoles.length}）`,
+                          `✅ Matched Existing Roles (${rolePlan.value.matchedRoles.filter((m) => m.selected).length} / ${rolePlan.value.matchedRoles.length})`,
+                        )}
                       </div>
                       <div style="display:flex;gap:6px;align-items:center;">
                         <select
@@ -437,7 +498,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                           value={addExistingId.value}
                           onChange={(e) => (addExistingId.value = (e.target as HTMLSelectElement).value)}
                         >
-                          <option value="">+ 手动追加现成角色…</option>
+                          <option value="">{tx('+ 手动追加现成角色…', '+ Add existing role…')}</option>
                           {availableExistingSpecialists.value.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.personaName || s.name} ({s.name})
@@ -449,14 +510,17 @@ export const QuickGenerateWorkflowModal = defineComponent({
                           disabled={!addExistingId.value}
                           onClick={addExtraExistingRole}
                         >
-                          加入
+                          {tx('加入', 'Add')}
                         </button>
                       </div>
                     </div>
 
                     {rolePlan.value.matchedRoles.length === 0 ? (
                       <div style="font-size:12px;color:var(--text-muted);">
-                        未自动匹配到现成角色，你可以从右上角下拉框手动加入，或确认下方新抽象的角色。
+                        {tx(
+                          '未自动匹配到现成角色，你可以从右上角下拉框手动加入，或确认下方新抽象的角色。',
+                          'No existing roles matched automatically. Add one above or confirm the proposed new roles below.',
+                        )}
                       </div>
                     ) : (
                       <div style="display:flex;flex-direction:column;gap:8px;">
@@ -476,7 +540,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                 <strong>{sp?.personaName || sp?.name || m.specialistId}</strong>
                                 <span class="engine-tag">{store.formatEngineLabel(sp?.engine || 'primary')}</span>
                                 <span class={`pill ${sp?.hireStatus === 'hired' ? 'pill-hired' : 'pill-candidate'}`}>
-                                  {sp?.hireStatus === 'hired' ? '已上岗' : '待面试'}
+                                  {sp?.hireStatus === 'hired' ? tx('已上岗', 'Hired') : tx('待面试', 'Candidate')}
                                 </span>
                                 <span style="font-size:11.5px;color:var(--text-muted);">{m.matchReason}</span>
                               </div>
@@ -484,7 +548,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                 class="input"
                                 style="font-size:12px;"
                                 value={m.assignedDuty}
-                                placeholder="本任务中承担的具体职责"
+                                placeholder={tx('本任务中承担的具体职责', 'Assigned responsibility in this workflow')}
                                 onInput={(e) => (m.assignedDuty = (e.target as HTMLInputElement).value)}
                               />
                             </div>
@@ -498,15 +562,18 @@ export const QuickGenerateWorkflowModal = defineComponent({
                   <div class="contract-preview-card">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
                       <div class="section-label" style="margin:0;">
-                        🧩 缺失环节新抽象的角色（{rolePlan.value.proposedNewRoles.filter((p) => p.selected && !p.replaceWithSpecialistId).length} 位待新建）
+                        {tx(
+                          `🧩 缺失环节新抽象的角色（${rolePlan.value.proposedNewRoles.filter((p) => p.selected && !p.replaceWithSpecialistId).length} 位待新建）`,
+                          `🧩 Proposed New Roles (${rolePlan.value.proposedNewRoles.filter((p) => p.selected && !p.replaceWithSpecialistId).length} to create)`,
+                        )}
                       </div>
                       {rolePlan.value.proposedNewRoles.length > 0 && (
                         <div style="display:flex;gap:6px;">
                           <button class="btn btn-sm" onClick={() => setAllProposedHireMode('hired')}>
-                            全部设为一键上岗
+                            {tx('全部设为一键上岗', 'Set All Direct Hire')}
                           </button>
                           <button class="btn btn-sm" onClick={() => setAllProposedHireMode('candidate')}>
-                            全部设为待面试上岗
+                            {tx('全部设为待面试上岗', 'Set All Candidate')}
                           </button>
                         </div>
                       )}
@@ -514,7 +581,10 @@ export const QuickGenerateWorkflowModal = defineComponent({
 
                     {rolePlan.value.proposedNewRoles.length === 0 ? (
                       <div style="font-size:12px;color:var(--text-muted);">
-                        现有角色库已完全覆盖本次任务，无需抽象新角色。
+                        {tx(
+                          '现有角色库已完全覆盖本次任务，无需抽象新角色。',
+                          'Existing roles cover all required capabilities—no new roles needed.',
+                        )}
                       </div>
                     ) : (
                       <div style="display:flex;flex-direction:column;gap:10px;">
@@ -538,15 +608,15 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                   class="select"
                                   style="font-size:11.5px;padding:2px 6px;max-width:190px;"
                                   value={p.replaceWithSpecialistId || ''}
-                                  title="如果不想新建，可改用现有角色替代"
+                                  title={tx('如果不想新建，可改用现有角色替代', 'Optionally replace with an existing role instead of creating a new one')}
                                   onChange={(e) =>
                                     (p.replaceWithSpecialistId = (e.target as HTMLSelectElement).value)
                                   }
                                 >
-                                  <option value="">按新角色创建</option>
+                                  <option value="">{tx('按新角色创建', 'Create as new role')}</option>
                                   {availableExistingSpecialists.value.map((s) => (
                                     <option key={s.id} value={s.id}>
-                                      改用现成：{s.personaName || s.name}
+                                      {tx('改用现成：', 'Use existing: ')}{s.personaName || s.name}
                                     </option>
                                   ))}
                                 </select>
@@ -554,7 +624,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                             </div>
 
                             <div style="font-size:11.5px;color:var(--text-secondary);">
-                              <strong>抽象理由：</strong>
+                              <strong>{tx('抽象理由：', 'Rationale: ')}</strong>
                               {p.reason}
                             </div>
 
@@ -562,7 +632,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                               <>
                                 <div class="form-grid-2">
                                   <label class="field-mini">
-                                    <span>角色花名</span>
+                                    <span>{tx('角色名称', 'Persona Name')}</span>
                                     <input
                                       class="input"
                                       value={p.draft.personaName}
@@ -572,7 +642,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                     />
                                   </label>
                                   <label class="field-mini">
-                                    <span>岗位名称</span>
+                                    <span>{tx('岗位名称', 'Role Title')}</span>
                                     <input
                                       class="input"
                                       value={p.draft.name}
@@ -583,7 +653,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
 
                                 <div class="form-grid-2">
                                   <label class="field-mini">
-                                    <span>绑定引擎（默认跟随主 Agent）</span>
+                                    <span>{tx('绑定引擎（默认跟随主 Agent）', 'Engine (defaults to Primary Agent)')}</span>
                                     <select
                                       class="select"
                                       value={p.engine || 'primary'}
@@ -592,7 +662,8 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                       }
                                     >
                                       <option value="primary">
-                                        ★ 跟随主 Agent{primary ? `（${primary.displayName}）` : ''}
+                                        {tx('★ 跟随主 Agent', '★ Follow Primary Agent')}
+                                        {primary ? ` (${primary.displayName})` : ''}
                                       </option>
                                       {(store.toolchain.value?.engines || [])
                                         .filter((e) => e.engine !== 'deterministic')
@@ -605,7 +676,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                     </select>
                                   </label>
                                   <label class="field-mini">
-                                    <span>上岗方式（流程中均可直接运行）</span>
+                                    <span>{tx('上岗方式（流程中均可直接运行）', 'Onboarding Mode (runnable immediately)')}</span>
                                     <select
                                       class="select"
                                       value={p.hireMode}
@@ -615,8 +686,12 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                           | 'candidate')
                                       }
                                     >
-                                      <option value="hired">⚡ 一键上岗（直接正式录用）</option>
-                                      <option value="candidate">📝 待面试上岗（先试跑，后续面试转正）</option>
+                                      <option value="hired">
+                                        {tx('⚡ 一键上岗（直接正式录用）', '⚡ Direct Hire (active immediately)')}
+                                      </option>
+                                      <option value="candidate">
+                                        {tx('📝 待面试上岗（先试跑，后续面试转正）', '📝 Candidate (trial first, interview later)')}
+                                      </option>
                                     </select>
                                   </label>
                                 </div>
@@ -630,8 +705,8 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                     }
                                   >
                                     {expandedPromptTempId.value === p.tempId
-                                      ? '收起 System Prompt'
-                                      : '查看 / 微调 System Prompt'}
+                                      ? tx('收起 System Prompt', 'Hide System Prompt')
+                                      : tx('查看 / 微调 System Prompt', 'View / Edit System Prompt')}
                                   </button>
                                   {expandedPromptTempId.value === p.tempId && (
                                     <textarea
@@ -659,7 +734,10 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       class="input"
                       style="flex:1;"
                       value={roleFeedback.value}
-                      placeholder="对角色拆分不满意？输入调整意见（如：不需要前端，再加一个性能压测角色）…"
+                      placeholder={tx(
+                        '对角色拆分不满意？输入调整意见（如：不需要前端，再加一个性能压测角色）…',
+                        'Want to tweak the roster? Enter feedback (e.g. drop frontend, add load-testing role)…',
+                      )}
                       onInput={(e) => (roleFeedback.value = (e.target as HTMLInputElement).value)}
                     />
                     <button
@@ -667,7 +745,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       disabled={Boolean(busy.value) || !roleFeedback.value.trim()}
                       onClick={() => runPlanRoles(false, true)}
                     >
-                      🔄 重新规划角色
+                      {tx('🔄 重新规划角色', '🔄 Replan Roles')}
                     </button>
                   </div>
                 </div>
@@ -678,7 +756,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                 <div style="display:flex;flex-direction:column;gap:14px;">
                   <div class="form-grid-2">
                     <label class="field-mini">
-                      <span>流程名称 *</span>
+                      <span>{tx('流程名称 *', 'Workflow Name *')}</span>
                       <input
                         class="input"
                         value={dagPlan.value.name}
@@ -686,7 +764,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>流程说明</span>
+                      <span>{tx('流程说明', 'Description')}</span>
                       <input
                         class="input"
                         value={dagPlan.value.description}
@@ -698,7 +776,10 @@ export const QuickGenerateWorkflowModal = defineComponent({
                   {/* Nodes Preview & Edit */}
                   <div class="contract-preview-card">
                     <div class="section-label">
-                      🧭 默认流程节点（共 {dagPlan.value.nodes.length} 个阶段，可改名、改指令、开关审校或删除）
+                      {tx(
+                        `🧭 默认流程节点（共 ${dagPlan.value.nodes.length} 个阶段，可改名、改指令、开关审校或删除）`,
+                        `🧭 Workflow Nodes (${dagPlan.value.nodes.length} stages — rename, edit instructions, toggle approval, or remove)`,
+                      )}
                     </div>
                     <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
                       {dagPlan.value.nodes.map((node, idx) => {
@@ -718,7 +799,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                   onInput={(e) => (node.label = (e.target as HTMLInputElement).value)}
                                 />
                                 <span style="font-size:12px;color:var(--text-secondary);">
-                                  角色：{badge.roleName}
+                                  {tx('角色：', 'Role: ')}{badge.roleName}
                                 </span>
                                 <span class={`pill ${badge.cls}`}>{badge.label}</span>
                               </div>
@@ -731,14 +812,14 @@ export const QuickGenerateWorkflowModal = defineComponent({
                                       (node.requireApproval = (e.target as HTMLInputElement).checked)
                                     }
                                   />
-                                  <span>⚑ 人工审校</span>
+                                  <span>{tx('⚑ 人工审校', '⚑ Approval Gate')}</span>
                                 </label>
                                 <button
                                   class="btn btn-sm btn-danger"
                                   disabled={dagPlan.value!.nodes.length <= 1}
                                   onClick={() => removeDagNode(node.id)}
                                 >
-                                  移除
+                                  {tx('移除', 'Remove')}
                                 </button>
                               </div>
                             </div>
@@ -746,7 +827,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                               class="input"
                               style="font-size:12px;"
                               value={node.customInstruction || ''}
-                              placeholder="该节点在本流程中的专属执行指令"
+                              placeholder={tx('该节点在本流程中的专属执行指令', 'Node-specific instructions for this workflow')}
                               onInput={(e) =>
                                 (node.customInstruction = (e.target as HTMLInputElement).value)
                               }
@@ -760,11 +841,17 @@ export const QuickGenerateWorkflowModal = defineComponent({
                   {/* Edges Preview */}
                   <div class="contract-preview-card">
                     <div class="section-label">
-                      🔗 节点流转关系（{dagPlan.value.edges.length} 条连线）
+                      {tx(
+                        `🔗 节点流转关系（${dagPlan.value.edges.length} 条连线）`,
+                        `🔗 Node Connections (${dagPlan.value.edges.length} edges)`,
+                      )}
                     </div>
                     {dagPlan.value.edges.length === 0 ? (
                       <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
-                        单节点或全并行起点流程（进入画布后可随时自由连线）。
+                        {tx(
+                          '单节点或全并行起点流程（进入画布后可随时自由连线）。',
+                          'Single-node or parallel-entry workflow (you can wire edges freely on the canvas).',
+                        )}
                       </div>
                     ) : (
                       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
@@ -780,14 +867,14 @@ export const QuickGenerateWorkflowModal = defineComponent({
                               style="display:inline-flex;align-items:center;gap:6px;"
                             >
                               <span>
-                                {edge.kind === 'loop_on_fail' ? '↩ 打回：' : '→ '}
+                                {edge.kind === 'loop_on_fail' ? tx('↩ 打回：', '↩ Reject: ') : '→ '}
                                 {srcLabel} → {tgtLabel}
                                 {edge.label ? ` (${edge.label})` : ''}
                               </span>
                               <button
                                 type="button"
                                 style="border:none;background:transparent;cursor:pointer;color:inherit;padding:0 2px;"
-                                title="删除该连线"
+                                title={tx('删除该连线', 'Remove edge')}
                                 onClick={() => removeDagEdge(edge.id)}
                               >
                                 ×
@@ -805,7 +892,10 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       class="input"
                       style="flex:1;"
                       value={dagFeedback.value}
-                      placeholder="想调整流程结构？输入微调意见（如：把前后端开发改成并行，审查不通过打回开发）…"
+                      placeholder={tx(
+                        '想调整流程结构？输入微调意见（如：把前后端开发改成并行，审查不通过打回开发）…',
+                        'Want to adjust the graph? Enter feedback (e.g. run frontend & backend in parallel, loop review back to dev)…',
+                      )}
                       onInput={(e) => (dagFeedback.value = (e.target as HTMLInputElement).value)}
                     />
                     <button
@@ -813,7 +903,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       disabled={Boolean(busy.value) || !dagFeedback.value.trim()}
                       onClick={() => runPlanDag(false, true)}
                     >
-                      🔄 重新编排流程
+                      {tx('🔄 重新编排流程', '🔄 Replan DAG')}
                     </button>
                   </div>
                 </div>
@@ -825,31 +915,33 @@ export const QuickGenerateWorkflowModal = defineComponent({
               <div>
                 {step.value === 1 && (
                   <button class="btn" disabled={Boolean(busy.value)} onClick={() => (step.value = 0)}>
-                    ← 修改任务描述
+                    {tx('← 修改任务描述', '← Edit Goal')}
                   </button>
                 )}
                 {step.value === 2 && (
                   <button class="btn" disabled={Boolean(busy.value) || committing.value} onClick={() => (step.value = 1)}>
-                    ← 返回调整角色
+                    {tx('← 返回调整角色', '← Back to Roles')}
                   </button>
                 )}
               </div>
 
               <div style="display:flex;gap:8px;">
                 <button class="btn" disabled={Boolean(busy.value) || committing.value} onClick={() => emit('close')}>
-                  取消
+                  {t('common.cancel')}
                 </button>
                 {step.value === 0 && (
                   <>
                     <button class="btn" disabled={Boolean(busy.value)} onClick={() => runPlanRoles(true)}>
-                      ⚡ 演练快速预览
+                      {tx('⚡ 演练快速预览', '⚡ Quick Dry-Run Preview')}
                     </button>
                     <button
                       class="btn btn-primary"
                       disabled={Boolean(busy.value) || idea.value.trim().length < 3}
                       onClick={() => runPlanRoles(false)}
                     >
-                      {busy.value === 'roles' ? '规划角色中…' : '✨ 第 1 步：匹配与规划角色 →'}
+                      {busy.value === 'roles'
+                        ? tx('规划角色中…', 'Planning roles…')
+                        : tx('✨ 第 1 步：匹配与规划角色 →', '✨ Step 1: Match & Plan Roles →')}
                     </button>
                   </>
                 )}
@@ -860,7 +952,7 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       disabled={Boolean(busy.value) || confirmedCount === 0}
                       onClick={() => runPlanDag(true)}
                     >
-                      ⚡ 快速生成默认串行
+                      {tx('⚡ 快速生成默认串行', '⚡ Quick Serial Preview')}
                     </button>
                     <button
                       class="btn btn-primary"
@@ -868,8 +960,8 @@ export const QuickGenerateWorkflowModal = defineComponent({
                       onClick={() => runPlanDag(false)}
                     >
                       {busy.value === 'dag'
-                        ? '生成默认流程中…'
-                        : `确认 ${confirmedCount} 位角色，生成默认流程 →`}
+                        ? tx('生成默认流程中…', 'Building workflow…')
+                        : tx(`确认 ${confirmedCount} 位角色，生成默认流程 →`, `Confirm ${confirmedCount} Role(s) & Build DAG →`)}
                     </button>
                   </>
                 )}
@@ -879,7 +971,9 @@ export const QuickGenerateWorkflowModal = defineComponent({
                     disabled={committing.value || !dagPlan.value || dagPlan.value.nodes.length === 0}
                     onClick={handleCommit}
                   >
-                    {committing.value ? '正在创建角色与流程…' : '✅ 确认创建角色与任务流程'}
+                    {committing.value
+                      ? tx('正在创建角色与流程…', 'Creating roles & workflow…')
+                      : tx('✅ 确认创建角色与任务流程', '✅ Create Roles & Workflow')}
                   </button>
                 )}
               </div>

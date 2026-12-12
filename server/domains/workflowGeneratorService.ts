@@ -176,7 +176,7 @@ export async function planWorkflowRoles(
     .join('\n');
 
   const prompt = [
-    '你是 WorthyHall 集贤的主 Agent（流程总管）。用户希望通过一句话创建一个多智能体协作任务流程。',
+    '你是 WorthyHall 的主 Agent（流程总管）。用户希望通过一句话创建一个多智能体协作任务流程。',
     '当前是【第 1 步：角色阵容规划】，请严格遵守「先查现成角色、缺失再抽象新角色」原则：',
     `用户一句话任务目标：${idea}`,
     params.feedback?.trim() ? `用户补充调整要求（必须优先满足）：${params.feedback.trim()}` : '',
@@ -201,7 +201,7 @@ export async function planWorkflowRoles(
         {
           tempId: 'new-role-1',
           reason: '为什么现有角色库无法覆盖，需要新抽象该角色',
-          personaName: '花名 · 职能头衔',
+          personaName: '角色名称 · 职能头衔',
           name: '简洁角色名称',
           roleTitle: 'English Role Title',
           tagline: '一句话职责定位',
@@ -423,7 +423,7 @@ export async function planWorkflowDag(
   const roleMap = new Map(confirmedRoles.map((r) => [r.refId, r]));
 
   const prompt = [
-    '你是 WorthyHall 集贤的主 Agent（流程总管）。当前是【第 2 步：生成默认任务流程 DAG】。',
+    '你是 WorthyHall 的主 Agent（流程总管）。当前是【第 2 步：生成默认任务流程 DAG】。',
     `用户一句话任务目标：${idea}`,
     params.feedback?.trim() ? `用户流程微调意见（必须优先满足）：${params.feedback.trim()}` : '',
     `用户已确认的参与角色清单（每个节点的 roleRefId 必须严格来自以下 refId，不要遗漏也不要编造）：\n${JSON.stringify(confirmedRoles, null, 2)}`,

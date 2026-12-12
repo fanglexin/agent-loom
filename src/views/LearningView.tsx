@@ -4,6 +4,7 @@ import { memoryApi } from '../api/memoryApi';
 import { DirectoryPicker } from '../components/common/DirectoryPicker';
 import { useCorrectionFlow } from '../composables/useCorrectionFlow';
 import { useGuildStore } from '../composables/useGuildStore';
+import { t, tx } from '../i18n';
 
 type LearningSubTab = 'inbox' | 'drafts' | 'active' | 'gates' | 'archived';
 
@@ -16,7 +17,7 @@ export const LearningView = defineComponent({
     const subTab = ref<LearningSubTab>('inbox');
     const searchQuery = ref('');
     const searchResults = ref<LessonRecord[] | null>(null);
-    const scanRepoPath = ref('d:\\edgeros\\agent-guild');
+    const scanRepoPath = ref('');
     const scanResult = ref<{
       scannedFiles: number;
       rulesExecuted: number;
@@ -63,7 +64,12 @@ export const LearningView = defineComponent({
     async function activateDraft(lesson: LessonRecord) {
       await memoryApi.setLessonTier(lesson.id, 'soft');
       await Promise.all([store.refreshMemory(), store.refreshStorage()]);
-      store.showToast(`💉 已确认并注入专家「${spName(lesson.specialistId)}」的 L1 记忆（${lesson.id}）`);
+      store.showToast(
+        tx(
+          `💉 已确认并注入专家「${spName(lesson.specialistId)}」的 L1 记忆（${lesson.id}）`,
+          `💉 Activated and injected into "${spName(lesson.specialistId)}" L1 memory (${lesson.id})`,
+        ),
+      );
     }
 
     async function changeTier(lesson: LessonRecord, tier: 'draft' | 'soft' | 'archived') {
@@ -71,16 +77,16 @@ export const LearningView = defineComponent({
       await Promise.all([store.refreshMemory(), store.refreshStorage()]);
       store.showToast(
         tier === 'archived'
-          ? `已归档 ${lesson.id}`
+          ? tx(`已归档 ${lesson.id}`, `Archived ${lesson.id}`)
           : tier === 'draft'
-            ? `已降级为草案 ${lesson.id}（停止注入 Prompt）`
-            : `已重新激活 ${lesson.id}`,
+            ? tx(`已降级为草案 ${lesson.id}（停止注入 Prompt）`, `Demoted ${lesson.id} to draft (stopped prompt injection)`)
+            : tx(`已重新激活 ${lesson.id}`, `Reactivated ${lesson.id}`),
       );
     }
 
     async function submitPromote(lessonId: string) {
       if (!promoteForm.pattern.trim()) {
-        store.showToast('请输入正则表达式 pattern');
+        store.showToast(tx('请输入正则表达式 pattern', 'Please enter a regex pattern'));
         return;
       }
       try {
@@ -93,19 +99,25 @@ export const LearningView = defineComponent({
         promoteTargetId.value = '';
         promoteForm.pattern = '';
         await Promise.all([store.refreshMemory(), store.refreshStorage()]);
-        store.showToast(`🛡️ 已将 ${lessonId} 晋升为 L3 确定性硬门禁`);
+        store.showToast(
+          tx(`🛡️ 已将 ${lessonId} 晋升为 L3 确定性硬门禁`, `🛡️ Promoted ${lessonId} to L3 deterministic hard gate`),
+        );
       } catch (err) {
-        store.showToast(`晋升失败：${(err as Error).message}`);
+        store.showToast(tx(`晋升失败：${(err as Error).message}`, `Promotion failed: ${(err as Error).message}`));
       }
     }
 
     async function runHardGateScan() {
+      if (!scanRepoPath.value.trim()) {
+        store.showToast(tx('请先选择要扫描的代码仓库目录', 'Please select a repository directory to scan first'));
+        return;
+      }
       scanning.value = true;
       try {
         scanResult.value = await memoryApi.scanHardGates(scanRepoPath.value.trim());
         await store.refreshMemory();
       } catch (err) {
-        store.showToast(`扫描失败：${(err as Error).message}`);
+        store.showToast(tx(`扫描失败：${(err as Error).message}`, `Scan failed: ${(err as Error).message}`));
       } finally {
         scanning.value = false;
       }
@@ -115,9 +127,12 @@ export const LearningView = defineComponent({
       <div class="learning-page">
         <div class="page-header-bar">
           <div>
-            <h2 class="page-h2">史馆实录（三段式受控演进）</h2>
+            <h2 class="page-h2">{tx('经验进化（三段式受控演进）', 'Evolution (3-Stage Controlled Learning)')}</h2>
             <p class="page-sub">
-              所有纠偏严格遵守「先提醒总结优化 → 存入待决定草案（绝不私自注入）→ 由你显式决定是否注入 L1 或晋升 L3 硬门禁」
+              {tx(
+                '所有纠偏严格遵守「先提醒总结优化 → 存入待决定草案（绝不私自注入）→ 由你显式决定是否注入 L1 或晋升 L3 硬门禁」',
+                'All corrections follow: Summarize feedback → Save as uninjected draft → Explicitly approve for L1 memory or promote to an L3 hard gate.',
+              )}
             </p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
@@ -125,7 +140,7 @@ export const LearningView = defineComponent({
               class="input"
               style="width:240px;"
               value={searchQuery.value}
-              placeholder="SQLite FTS5 全文检索经验…"
+              placeholder={tx('SQLite FTS5 全文检索经验…', 'Full-text search lessons (SQLite FTS5)…')}
               onInput={(e) => {
                 searchQuery.value = (e.target as HTMLInputElement).value;
                 if (!searchQuery.value.trim()) searchResults.value = null;
@@ -135,7 +150,7 @@ export const LearningView = defineComponent({
               }}
             />
             <button class="btn btn-sm" onClick={runFtsSearch}>
-              检索
+              {t('common.search')}
             </button>
           </div>
         </div>
@@ -145,31 +160,36 @@ export const LearningView = defineComponent({
             class={`subtab-btn ${subTab.value === 'inbox' ? 'active' : ''}`}
             onClick={() => (subTab.value = 'inbox')}
           >
-            📥 待整理纠错 <span class="nav-badge tabular">{pendingCorrections.value.length}</span>
+            {tx('📥 待整理纠错', '📥 Pending Feedback')}{' '}
+            <span class="nav-badge tabular">{pendingCorrections.value.length}</span>
           </button>
           <button
             class={`subtab-btn ${subTab.value === 'drafts' ? 'active' : ''}`}
             onClick={() => (subTab.value = 'drafts')}
           >
-            📝 待决定草案（未注入） <span class="nav-badge tabular">{draftLessons.value.length}</span>
+            {tx('📝 待决定草案（未注入）', '📝 Drafts (Uninjected)')}{' '}
+            <span class="nav-badge tabular">{draftLessons.value.length}</span>
           </button>
           <button
             class={`subtab-btn ${subTab.value === 'active' ? 'active' : ''}`}
             onClick={() => (subTab.value = 'active')}
           >
-            💉 已激活 L1/L2 记忆 <span class="nav-badge tabular">{activeLessons.value.length}</span>
+            {tx('💉 已激活 L1/L2 记忆', '💉 Active L1/L2 Memory')}{' '}
+            <span class="nav-badge tabular">{activeLessons.value.length}</span>
           </button>
           <button
             class={`subtab-btn ${subTab.value === 'gates' ? 'active' : ''}`}
             onClick={() => (subTab.value = 'gates')}
           >
-            🛡️ L3 确定性硬门禁 <span class="nav-badge tabular">{store.hardGates.value.length}</span>
+            {tx('🛡️ L3 确定性硬门禁', '🛡️ L3 Hard Gates')}{' '}
+            <span class="nav-badge tabular">{store.hardGates.value.length}</span>
           </button>
           <button
             class={`subtab-btn ${subTab.value === 'archived' ? 'active' : ''}`}
             onClick={() => (subTab.value = 'archived')}
           >
-            📦 已归档 <span class="nav-badge tabular">{archivedLessons.value.length}</span>
+            {tx('📦 已归档', '📦 Archived')}{' '}
+            <span class="nav-badge tabular">{archivedLessons.value.length}</span>
           </button>
         </div>
 
@@ -178,14 +198,17 @@ export const LearningView = defineComponent({
           <div class="lesson-list">
             {pendingCorrections.value.length === 0 ? (
               <div class="empty-card">
-                当前没有待整理的纠错记录。当你在流程把关打回重做、节点快速纠错或面试淘汰时，纠偏会自动汇集到这里，等待你决定是否总结。
+                {tx(
+                  '当前没有待整理的纠错记录。当你在流程把关打回重做、节点快速纠错或面试淘汰时，纠偏会自动汇集到这里，等待你决定是否总结。',
+                  'No pending corrections. Feedback from rejected workflow approvals, quick node corrections, or interview rejections will gather here for review.',
+                )}
               </div>
             ) : (
               pendingCorrections.value.map((cor) => (
                 <article key={cor.id} class="lesson-card">
                   <div class="lesson-card-head">
                     <div style="display:flex;align-items:center;gap:8px;">
-                      <span class="pill pill-checkpoint">待总结</span>
+                      <span class="pill pill-checkpoint">{tx('待总结', 'Pending')}</span>
                       <strong>{spName(cor.specialistId)}</strong>
                       <span class="engine-tag">{cor.source}</span>
                       <span style="font-size:11.5px;color:var(--text-muted);">{cor.createdAt.slice(0, 16)}</span>
@@ -195,20 +218,21 @@ export const LearningView = defineComponent({
                         class="btn btn-sm btn-primary"
                         onClick={() => flow.openRefineForCorrection(cor)}
                       >
-                        ✨ 总结优化
+                        {tx('✨ 总结优化', '✨ Refine')}
                       </button>
                       <button
                         class="btn btn-sm"
                         onClick={() => flow.dismissCorrection(cor)}
                       >
-                        忽略
+                        {tx('忽略', 'Dismiss')}
                       </button>
                     </div>
                   </div>
                   <p style="margin:8px 0 0;font-size:13px;">{cor.rawFeedback}</p>
                   {cor.contextExcerpt && (
                     <div style="margin-top:6px;font-size:11.5px;color:var(--text-muted);">
-                      上下文：{cor.contextExcerpt}
+                      {tx('上下文：', 'Context: ')}
+                      {cor.contextExcerpt}
                     </div>
                   )}
                 </article>
@@ -222,44 +246,47 @@ export const LearningView = defineComponent({
           <div class="lesson-list">
             {draftLessons.value.length === 0 ? (
               <div class="empty-card">
-                暂无待决定草案。在纠偏总结时选择「仅存草案」即可先沉淀观察，完全不会污染专家 Prompt。
+                {tx(
+                  '暂无待决定草案。在纠偏总结时选择「仅存草案」即可先沉淀观察，完全不会污染专家 Prompt。',
+                  'No draft lessons yet. Choose "Save as Draft" when refining feedback to stage lessons without polluting role prompts.',
+                )}
               </div>
             ) : (
               draftLessons.value.map((l) => (
                 <article key={l.id} class="lesson-card is-draft">
                   <div class="lesson-card-head">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span class="pill pill-probation">草案 · 暂未注入</span>
+                      <span class="pill pill-probation">{tx('草案 · 暂未注入', 'Draft · Uninjected')}</span>
                       <strong>{l.id} {l.title}</strong>
                       <span class="engine-tag">{spName(l.specialistId)}</span>
                     </div>
                     <div style="display:flex;gap:6px;">
                       <button class="btn btn-sm btn-primary" onClick={() => activateDraft(l)}>
-                        💉 确认注入专家 (L1)
+                        {tx('💉 确认注入专家 (L1)', '💉 Inject to Role (L1)')}
                       </button>
                       <button
                         class="btn btn-sm btn-accent"
                         onClick={() => (promoteTargetId.value = promoteTargetId.value === l.id ? '' : l.id)}
                       >
-                        🛡️ 晋升 L3
+                        {tx('🛡️ 晋升 L3', '🛡️ Promote to L3')}
                       </button>
                       <button class="btn btn-sm" onClick={() => changeTier(l, 'archived')}>
-                        归档
+                        {tx('归档', 'Archive')}
                       </button>
                     </div>
                   </div>
                   <div class="lesson-fields">
-                    <div><span>触发：</span>{l.trigger}</div>
-                    <div><span>规则：</span>{l.rule}</div>
-                    <div><span>边界：</span>{l.boundary}</div>
-                    <div><span>实证：</span>{l.evidence}</div>
+                    <div><span>{tx('触发：', 'Trigger: ')}</span>{l.trigger}</div>
+                    <div><span>{tx('规则：', 'Rule: ')}</span>{l.rule}</div>
+                    <div><span>{tx('边界：', 'Boundary: ')}</span>{l.boundary}</div>
+                    <div><span>{tx('实证：', 'Evidence: ')}</span>{l.evidence}</div>
                   </div>
                   {promoteTargetId.value === l.id && (
                     <div class="promote-inline-box">
                       <input
                         class="input"
                         value={promoteForm.fileGlob}
-                        placeholder="Glob，如 **/*.{ts,tsx,css}"
+                        placeholder={tx('Glob，如 **/*.{ts,tsx,css}', 'Glob, e.g. **/*.{ts,tsx,css}')}
                         onInput={(e) => (promoteForm.fileGlob = (e.target as HTMLInputElement).value)}
                       />
                       <select
@@ -273,11 +300,11 @@ export const LearningView = defineComponent({
                       <input
                         class="input"
                         value={promoteForm.pattern}
-                        placeholder="正则表达式 Pattern"
+                        placeholder={tx('正则表达式 Pattern', 'Regex Pattern')}
                         onInput={(e) => (promoteForm.pattern = (e.target as HTMLInputElement).value)}
                       />
                       <button class="btn btn-sm btn-primary" onClick={() => submitPromote(l.id)}>
-                        确认晋升
+                        {tx('确认晋升', 'Confirm Promote')}
                       </button>
                     </div>
                   )}
@@ -295,11 +322,18 @@ export const LearningView = defineComponent({
                 <div class="lesson-card-head">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <span class={`pill ${l.tier === 'promoted_hard_gate' ? 'pill-hard' : 'pill-hired'}`}>
-                      {l.tier === 'promoted_hard_gate' ? `L3 硬门禁 ${l.hardGateId || ''}` : 'L1 已注入生效'}
+                      {l.tier === 'promoted_hard_gate'
+                        ? tx(`L3 硬门禁 ${l.hardGateId || ''}`, `L3 Hard Gate ${l.hardGateId || ''}`)
+                        : tx('L1 已注入生效', 'L1 Active')}
                     </span>
                     <strong>{l.id} {l.title}</strong>
                     <span class="engine-tag">{spName(l.specialistId)}</span>
-                    <span class="pill pill-soft tabular">复发×{l.reinforcements} · 拦截×{l.preventedCount}</span>
+                    <span class="pill pill-soft tabular">
+                      {tx(
+                        `复发×${l.reinforcements} · 拦截×${l.preventedCount}`,
+                        `Reinforced ×${l.reinforcements} · Prevented ×${l.preventedCount}`,
+                      )}
+                    </span>
                   </div>
                   <div style="display:flex;gap:6px;">
                     {l.tier === 'soft' && (
@@ -307,22 +341,22 @@ export const LearningView = defineComponent({
                         class="btn btn-sm btn-accent"
                         onClick={() => (promoteTargetId.value = promoteTargetId.value === l.id ? '' : l.id)}
                       >
-                        🛡️ 晋升 L3
+                        {tx('🛡️ 晋升 L3', '🛡️ Promote to L3')}
                       </button>
                     )}
                     <button class="btn btn-sm" onClick={() => changeTier(l, 'draft')}>
-                      撤回为草案
+                      {tx('撤回为草案', 'Demote to Draft')}
                     </button>
                     <button class="btn btn-sm" onClick={() => changeTier(l, 'archived')}>
-                      归档
+                      {tx('归档', 'Archive')}
                     </button>
                   </div>
                 </div>
                 <div class="lesson-fields">
-                  <div><span>触发：</span>{l.trigger}</div>
-                  <div><span>规则：</span>{l.rule}</div>
-                  <div><span>边界：</span>{l.boundary}</div>
-                  <div><span>实证：</span>{l.evidence}</div>
+                  <div><span>{tx('触发：', 'Trigger: ')}</span>{l.trigger}</div>
+                  <div><span>{tx('规则：', 'Rule: ')}</span>{l.rule}</div>
+                  <div><span>{tx('边界：', 'Boundary: ')}</span>{l.boundary}</div>
+                  <div><span>{tx('实证：', 'Evidence: ')}</span>{l.evidence}</div>
                 </div>
                 {promoteTargetId.value === l.id && (
                   <div class="promote-inline-box">
@@ -342,11 +376,11 @@ export const LearningView = defineComponent({
                     <input
                       class="input"
                       value={promoteForm.pattern}
-                      placeholder="正则表达式 Pattern"
+                      placeholder={tx('正则表达式 Pattern', 'Regex Pattern')}
                       onInput={(e) => (promoteForm.pattern = (e.target as HTMLInputElement).value)}
                     />
                     <button class="btn btn-sm btn-primary" onClick={() => submitPromote(l.id)}>
-                      确认晋升
+                      {tx('确认晋升', 'Confirm Promote')}
                     </button>
                   </div>
                 )}
@@ -362,12 +396,14 @@ export const LearningView = defineComponent({
               <div style="flex:1;min-width:260px;">
                 <DirectoryPicker
                   modelValue={scanRepoPath.value}
-                  placeholder="选择要执行 L3 硬门禁实扫的目标代码仓库"
+                  placeholder={tx('选择要执行 L3 硬门禁实扫的目标代码仓库', 'Select target repository for L3 hard-gate scan')}
                   onUpdate:modelValue={(v) => (scanRepoPath.value = v)}
                 />
               </div>
               <button class="btn btn-primary" disabled={scanning.value} onClick={runHardGateScan}>
-                {scanning.value ? '扫描中…' : '🔍 立即执行 L3 确定性实扫'}
+                {scanning.value
+                  ? tx('扫描中…', 'Scanning…')
+                  : tx('🔍 立即执行 L3 确定性实扫', '🔍 Run L3 Deterministic Scan')}
               </button>
             </div>
 
@@ -375,10 +411,18 @@ export const LearningView = defineComponent({
               <div class={`lesson-card ${scanResult.value.passed ? '' : 'is-draft'}`}>
                 <div style="display:flex;gap:10px;align-items:center;">
                   <span class={`pill ${scanResult.value.passed ? 'pill-hired' : 'pill-rejected'}`}>
-                    {scanResult.value.passed ? '✅ 全部硬门禁通过' : `❌ 发现 ${scanResult.value.violations.length} 处违规`}
+                    {scanResult.value.passed
+                      ? tx('✅ 全部硬门禁通过', '✅ All hard gates passed')
+                      : tx(
+                          `❌ 发现 ${scanResult.value.violations.length} 处违规`,
+                          `❌ ${scanResult.value.violations.length} violation(s) found`,
+                        )}
                   </span>
                   <span class="tabular" style="font-size:12px;color:var(--text-secondary);">
-                    扫描 {scanResult.value.scannedFiles} 个文件 · 执行 {scanResult.value.rulesExecuted} 条规则
+                    {tx(
+                      `扫描 ${scanResult.value.scannedFiles} 个文件 · 执行 ${scanResult.value.rulesExecuted} 条规则`,
+                      `Scanned ${scanResult.value.scannedFiles} files · Executed ${scanResult.value.rulesExecuted} rules`,
+                    )}
                   </span>
                 </div>
                 {scanResult.value.violations.length > 0 && (
@@ -401,13 +445,15 @@ export const LearningView = defineComponent({
                       <span class="pill pill-hard">{g.id}</span>
                       <strong>{g.name}</strong>
                       <span class="engine-tag">{g.kind}</span>
-                      <span class="pill pill-soft tabular">累计拦截 {g.hitCount} 次</span>
+                      <span class="pill pill-soft tabular">
+                        {tx(`累计拦截 ${g.hitCount} 次`, `${g.hitCount} hit(s)`)}
+                      </span>
                     </div>
                   </div>
                   <div class="lesson-fields">
-                    <div><span>规则说明：</span>{g.description}</div>
-                    <div><span>范围 Glob：</span><code>{g.fileGlob}</code></div>
-                    <div><span>正则 Pattern：</span><code>{g.pattern}</code></div>
+                    <div><span>{tx('规则说明：', 'Description: ')}</span>{g.description}</div>
+                    <div><span>{tx('范围 Glob：', 'File Glob: ')}</span><code>{g.fileGlob}</code></div>
+                    <div><span>{tx('正则 Pattern：', 'Regex Pattern: ')}</span><code>{g.pattern}</code></div>
                   </div>
                 </article>
               ))}
@@ -419,18 +465,18 @@ export const LearningView = defineComponent({
         {subTab.value === 'archived' && (
           <div class="lesson-list">
             {archivedLessons.value.length === 0 ? (
-              <div class="empty-card">暂无已归档经验</div>
+              <div class="empty-card">{tx('暂无已归档经验', 'No archived lessons')}</div>
             ) : (
               archivedLessons.value.map((l) => (
                 <article key={l.id} class="lesson-card">
                   <div class="lesson-card-head">
                     <strong>{l.id} {l.title}</strong>
                     <button class="btn btn-sm" onClick={() => changeTier(l, 'soft')}>
-                      重新激活
+                      {tx('重新激活', 'Reactivate')}
                     </button>
                   </div>
                   <div class="lesson-fields">
-                    <div><span>规则：</span>{l.rule}</div>
+                    <div><span>{tx('规则：', 'Rule: ')}</span>{l.rule}</div>
                   </div>
                 </article>
               ))

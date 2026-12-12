@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import {
+  CHIEF_INTERVIEWER_SYSTEM_PROMPT,
+  isLegacyChiefInterviewerPrompt,
+} from './builtinPrompts.js';
 import type {
   ConsultMessage,
   ConsultSession,
@@ -293,6 +297,20 @@ export class SqliteGuildRepository implements IGuildRepository {
           }
         }
         this.recordMigration('schema_v3_5_clean_builtins');
+      });
+    }
+
+    if (!this.hasMigration('schema_v3_6_chief_interviewer_prompt')) {
+      this.withTransaction(() => {
+        const chiefRow = this.db
+          .prepare("SELECT system_prompt FROM specialists WHERE id = 'chief-interviewer'")
+          .get() as { system_prompt?: string } | undefined;
+        if (chiefRow && isLegacyChiefInterviewerPrompt(chiefRow.system_prompt)) {
+          this.db
+            .prepare("UPDATE specialists SET system_prompt = ?, updated_at = ? WHERE id = 'chief-interviewer'")
+            .run(CHIEF_INTERVIEWER_SYSTEM_PROMPT, new Date().toISOString());
+        }
+        this.recordMigration('schema_v3_6_chief_interviewer_prompt');
       });
     }
   }

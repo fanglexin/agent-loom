@@ -28,7 +28,7 @@
 ## 快速启动与验证
 
 ```powershell
-cd d:\edgeros\agent-guild
+# 在项目根目录执行
 pnpm typecheck && pnpm test && pnpm build
 pnpm start   # 访问 http://127.0.0.1:4310
 ```

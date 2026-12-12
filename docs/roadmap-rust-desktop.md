@@ -20,7 +20,7 @@
 采用 **渐进式双阶段方案**，完全复用现有 `src/` 前端与 SQLite 永久数据（`data/db/guild.db` + `data/archives/`）：
 
 ### 阶段 A：轻量 Tauri 壳 + 现有 Node Sidecar（✅ 已落地）
-1. 已在 `d:\edgeros\agent-guild\src-tauri\` 初始化 Tauri v2 工程（`tauri = "2"` + `tauri-plugin-dialog = "2"`），配置 `capabilities/default.json` 授权 `dialog:allow-open`，直接加载 `dist/` 静态资源；
+1. 已在 `src-tauri/` 初始化 Tauri v2 工程（`tauri = "2"` + `tauri-plugin-dialog = "2"`），配置 `capabilities/default.json` 授权 `dialog:allow-open`，直接加载 `dist/` 静态资源；
 2. 已在前端抽离统一薄适配层 [nativeBridge.ts](../src/utils/nativeBridge.ts)：
    - 检测 `window.__TAURI_INTERNALS__`：
      - **Tauri 桌面模式**：`pickDirectoryNativeBridge()` 直接调用 Rust `tauri-plugin-dialog` `open({ directory: true })`，毫秒级弹出系统原生现代资源管理器，并自动同步写入 `/api/fs/recent`；所有 `/api/*` 与 `/api/events` 自动路由至 `http://127.0.0.1:4310`；

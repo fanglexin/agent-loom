@@ -1,6 +1,7 @@
 import { reactive, ref } from 'vue';
 import type { CorrectionInboxItem } from '../../shared/types';
 import { memoryApi, type LessonDraftInput } from '../api/memoryApi';
+import { tx } from '../i18n';
 import { refreshMemory, refreshStorage, showToast, useGuildStore } from './useGuildStore';
 
 const refineOpen = ref(false);
@@ -41,7 +42,12 @@ export function useCorrectionFlow() {
       refineOpen.value = true;
       store.latestReminder.value = null;
     } catch (err) {
-      showToast(`加载总结草案失败：${(err as Error).message}`);
+      showToast(
+        tx(
+          `加载总结草案失败：${(err as Error).message}`,
+          `Failed to load lesson draft: ${(err as Error).message}`,
+        ),
+      );
     }
   }
 
@@ -52,12 +58,17 @@ export function useCorrectionFlow() {
     }
     await refreshMemory();
     await refreshStorage();
-    showToast('已忽略该次一次性纠偏');
+    showToast(tx('已忽略该次一次性纠偏', 'Dismissed this one-off correction'));
   }
 
   function keepInInbox(): void {
     store.latestReminder.value = null;
-    showToast('已放入「自主进化库 → 待整理纠错」收件箱，稍后可统一总结');
+    showToast(
+      tx(
+        '已放入「自主进化库 → 待整理纠错」收件箱，稍后可统一总结',
+        'Saved to Evolution → Pending Corrections inbox for later review',
+      ),
+    );
   }
 
   async function submitRefineDecision(mode: 'draft' | 'soft' | 'hard_gate'): Promise<void> {
@@ -71,7 +82,12 @@ export function useCorrectionFlow() {
 
       if (mode === 'hard_gate' && res.lesson) {
         if (!promoteForm.pattern.trim()) {
-          showToast('晋升 L3 硬门禁需要填写正则表达式 pattern');
+          showToast(
+            tx(
+              '晋升 L3 硬门禁需要填写正则表达式 pattern',
+              'A regex pattern is required to promote to an L3 Hard Gate',
+            ),
+          );
           refineBusy.value = false;
           return;
         }
@@ -82,11 +98,26 @@ export function useCorrectionFlow() {
           pattern: promoteForm.pattern,
           severity: promoteForm.severity,
         });
-        showToast(`✅ 已总结并晋升为 L3 确定性硬门禁（${res.lesson.id}）`);
+        showToast(
+          tx(
+            `✅ 已总结并晋升为 L3 确定性硬门禁（${res.lesson.id}）`,
+            `✅ Summarized and promoted to L3 deterministic Hard Gate (${res.lesson.id})`,
+          ),
+        );
       } else if (mode === 'soft') {
-        showToast(`💉 已确认并注入专家 L1 记忆（${res.lesson.id}）`);
+        showToast(
+          tx(
+            `💉 已确认并注入专家 L1 记忆（${res.lesson.id}）`,
+            `💉 Confirmed and injected into specialist L1 memory (${res.lesson.id})`,
+          ),
+        );
       } else {
-        showToast(`📝 已保存为「待决定草案」（${res.lesson.id}）—— 暂不注入专家 Prompt`);
+        showToast(
+          tx(
+            `📝 已保存为「待决定草案」（${res.lesson.id}）—— 暂不注入专家 Prompt`,
+            `📝 Saved as Draft (${res.lesson.id}) — not injected into specialist prompt yet`,
+          ),
+        );
       }
 
       refineOpen.value = false;
@@ -94,7 +125,12 @@ export function useCorrectionFlow() {
       await refreshMemory();
       await refreshStorage();
     } catch (err) {
-      showToast(`提交失败：${(err as Error).message}`);
+      showToast(
+        tx(
+          `提交失败：${(err as Error).message}`,
+          `Submission failed: ${(err as Error).message}`,
+        ),
+      );
     } finally {
       refineBusy.value = false;
     }

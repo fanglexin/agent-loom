@@ -1,6 +1,6 @@
 import type { EngineType } from '../../../shared/types.js';
 import {
-  decideSpecialistInterview,
+  decideSpecialistInterviewSmart,
   evaluateAttemptWithChief,
   generateInterviewCaseWithChief,
   runHeadToHeadPK,
@@ -121,6 +121,9 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
 
   router.post('/api/specialists/:id/pk', async ({ params, readJson, json }) => {
     const body = await readJson();
+    const enginesList = Array.isArray(body.engines)
+      ? (body.engines.map(String).filter(Boolean) as EngineType[])
+      : undefined;
     const res = await runHeadToHeadPK(
       ctx.repo,
       ctx.engines,
@@ -128,8 +131,9 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
       {
         caseId: body.caseId,
         customPrompt: body.customPrompt,
-        engineA: (body.engineA || 'primary') as EngineType,
-        engineB: (body.engineB || 'codex') as EngineType,
+        engines: enginesList,
+        engineA: body.engineA ? (String(body.engineA) as EngineType) : undefined,
+        engineB: body.engineB ? (String(body.engineB) as EngineType) : undefined,
         cwd: body.cwd || ctx.repo.paths.projectRoot,
         dryRun: Boolean(body.dryRun),
         emit: (ev, data) => ctx.sse.broadcast(ev, data),
@@ -142,8 +146,9 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
 
   router.post('/api/specialists/:id/decide', async ({ params, readJson, json }) => {
     const body = await readJson();
-    const res = decideSpecialistInterview(
+    const res = await decideSpecialistInterviewSmart(
       ctx.repo,
+      ctx.engines,
       params.id,
       {
         attemptId: String(body.attemptId || ''),
@@ -152,6 +157,8 @@ export function registerSpecialistRoutes(router: HttpRouter, ctx: AppContext): v
         reviewerNotes: String(body.reviewerNotes || ''),
         switchEngine: body.switchEngine,
         switchModel: body.switchModel,
+        dryRun: Boolean(body.dryRun),
+        cwd: body.cwd || ctx.repo.paths.projectRoot,
       },
       ctx.vault,
     );

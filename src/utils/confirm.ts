@@ -1,4 +1,5 @@
 import { Modal } from 'ant-design-vue';
+import { t } from '../i18n';
 
 export interface ConfirmOptions {
   title: string;
@@ -17,8 +18,8 @@ export function confirmAction(opts: ConfirmOptions): Promise<boolean> {
     Modal.confirm({
       title: opts.title,
       content: opts.content,
-      okText: opts.okText || (opts.danger !== false ? '确认删除' : '确认'),
-      cancelText: opts.cancelText || '取消',
+      okText: opts.okText || (opts.danger !== false ? t('common.dangerConfirm') : t('common.confirm')),
+      cancelText: opts.cancelText || t('common.cancel'),
       okType: opts.danger !== false ? 'danger' : 'primary',
       centered: true,
       onOk: () => resolve(true),

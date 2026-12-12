@@ -114,7 +114,7 @@ export async function previewInterviewSynthesis(
     .join('\n\n---\n\n');
 
   const prompt = [
-    '你是 WorthyHall 集贤（大唐三省六部制智能体署衙）的治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并晋升/孵化出下一代更强的角色配置。命名请延续唐代官职风格（如「姓氏单字名 · 官职」），避免使用「专家」二字。',
+    '你是 WorthyHall 的治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并晋升/孵化出下一代更强的角色配置。命名请使用简洁直观的现代专业岗位名称，避免古风官职或空泛头衔。',
     `基础专家：${primarySp.personaName || primarySp.name}（${primarySp.roleTitle}）`,
     `原有 System Prompt：\n${primarySp.systemPrompt}`,
     `用户的融合/改进要求：${instruction}`,
@@ -124,7 +124,7 @@ export async function previewInterviewSynthesis(
       summary: '一句话总结本次融合/优化的质变点',
       keptStrengths: ['保留/吸收的优点1', '保留/吸收的优点2'],
       fixedWeaknesses: ['修补的不满点1', '修补的不满点2'],
-      recommendedPersonaName: '建议下一代花名',
+      recommendedPersonaName: '建议下一代角色名称',
       recommendedSpecialtyTags: ['标签1', '标签2', '标签3'],
       nextSystemPrompt: '完整重写、去重精炼后的新一代 System Prompt（不要机械拼接废话）',
       suggestedDraftLesson: {

@@ -352,6 +352,17 @@ pre,
   flex: none;
 }
 
+.wh-language-setting {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.wh-language-setting select {
+  width: 100%;
+  min-width: 0;
+}
+
 /* Magpie 26x26 quiet icon button */
 .wh-icon-btn {
   width: 28px;

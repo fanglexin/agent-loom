@@ -1,3 +1,4 @@
+import { tx } from '../i18n';
 import { fsApi } from '../api/scheduleApi';
 
 export const LOCAL_RUNNER_ORIGIN = 'http://127.0.0.1:4310';
@@ -51,7 +52,7 @@ export async function pickDirectoryNativeBridge(
         directory: true,
         multiple: false,
         defaultPath: initialPath || undefined,
-        title: '选择目标代码仓库或工作区目录',
+        title: tx('选择目标代码仓库或工作区目录', 'Choose a repository or workspace directory'),
       });
       if (!selected) {
         return { cancelled: true };
@@ -66,7 +67,7 @@ export async function pickDirectoryNativeBridge(
     } catch (err) {
       return {
         cancelled: true,
-        error: `Tauri 原生目录选择失败：${(err as Error).message}`,
+        error: tx(`Tauri 原生目录选择失败：${(err as Error).message}`, `Tauri folder picker failed: ${(err as Error).message}`),
       };
     }
   }

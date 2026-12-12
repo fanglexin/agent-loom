@@ -1,4 +1,5 @@
 import { computed, defineComponent, onBeforeUnmount, ref } from 'vue';
+import { t, tx } from '../../i18n';
 
 export interface AgentTimingRecord {
   label: string;
@@ -85,14 +86,23 @@ export function useAgentTaskTimer() {
   };
 }
 
-const CREATION_STEPS = ['唤醒引擎', '深度推理', '拟定草案'] as const;
+function getCreationSteps(): readonly string[] {
+  return [
+    tx('唤醒引擎', 'Waking engine'),
+    tx('深度推理', 'Deep reasoning'),
+    tx('拟定草案', 'Drafting output'),
+  ];
+}
 
 function resolveStageInfo(elapsedMs: number): { index: number; hint: string } {
   const sec = elapsedMs / 1000;
-  if (sec < 2.5) return { index: 0, hint: '正在唤醒本地 Agent 引擎…' };
-  if (sec < 14) return { index: 1, hint: '正在阅读上下文与深度推理…' };
-  if (sec < 45) return { index: 2, hint: '正在生成结构化交付结果…' };
-  return { index: 2, hint: '仍在深度推理中，请耐心等待或随时取消…' };
+  if (sec < 2.5) return { index: 0, hint: tx('正在唤醒本地 Agent 引擎…', 'Waking local Agent engine…') };
+  if (sec < 14) return { index: 1, hint: tx('正在阅读上下文与深度推理…', 'Reading context and reasoning…') };
+  if (sec < 45) return { index: 2, hint: tx('正在生成结构化交付结果…', 'Generating structured deliverables…') };
+  return {
+    index: 2,
+    hint: tx('仍在深度推理中，请耐心等待或随时取消…', 'Still reasoning deeply — please wait or cancel anytime…'),
+  };
 }
 
 function GuildTriadMark() {
@@ -196,7 +206,7 @@ export const AgentLoadingBanner = defineComponent({
   name: 'AgentLoadingBanner',
   props: {
     active: { type: Boolean, required: true },
-    label: { type: String, default: 'Agent 处理中' },
+    label: { type: String, default: '' },
     elapsedMs: { type: Number, default: 0 },
     lastRecord: { type: Object as () => AgentTimingRecord | null, default: null },
     history: { type: Array as () => AgentTimingRecord[], default: () => [] },
@@ -225,7 +235,7 @@ export const AgentLoadingBanner = defineComponent({
               <div class="alb-top">
                 <div class="alb-main">
                   <GuildTriadMark />
-                  <strong class="alb-label">{props.label}</strong>
+                  <strong class="alb-label">{props.label || tx('Agent 处理中', 'Agent working')}</strong>
                   <span class="alb-sep" aria-hidden="true">·</span>
                   <span class="alb-stage-shimmer">{stage.hint}</span>
                 </div>
@@ -237,7 +247,7 @@ export const AgentLoadingBanner = defineComponent({
                       class="alb-cancel-btn"
                       onClick={() => emit('cancel')}
                     >
-                      取消
+                      {t('common.cancel')}
                     </button>
                   )}
                 </div>
@@ -245,7 +255,7 @@ export const AgentLoadingBanner = defineComponent({
 
               {isCreation && (
                 <div class="alb-steps" aria-hidden="true">
-                  {CREATION_STEPS.map((stepLabel, idx) => {
+                  {getCreationSteps().map((stepLabel, idx) => {
                     const stateClass =
                       idx < stage.index
                         ? 'is-done'
@@ -253,7 +263,7 @@ export const AgentLoadingBanner = defineComponent({
                           ? 'is-active'
                           : 'is-pending';
                     return (
-                      <div key={stepLabel} class={`alb-step ${stateClass}`}>
+                      <div key={idx} class={`alb-step ${stateClass}`}>
                         <span class="alb-step-icon">
                           {idx < stage.index ? <StepCheckIcon /> : <span class="alb-step-dot" />}
                         </span>
@@ -278,7 +288,11 @@ export const AgentLoadingBanner = defineComponent({
       if (!props.lastRecord) return null;
       const r = props.lastRecord;
       const statusText =
-        r.status === 'ok' ? '完成' : r.status === 'cancelled' ? '已取消' : '异常';
+        r.status === 'ok'
+          ? tx('完成', 'done')
+          : r.status === 'cancelled'
+            ? tx('已取消', 'cancelled')
+            : tx('异常', 'failed');
       const statusClass =
         r.status === 'ok' ? 'is-ok' : r.status === 'cancelled' ? 'is-cancelled' : 'is-error';
 
@@ -287,7 +301,7 @@ export const AgentLoadingBanner = defineComponent({
           <div class="alb-timing-main">
             <span class={`alb-status-dot ${statusClass}`} aria-hidden="true" />
             <span>
-              最近调用「{r.label}」{statusText} · 耗时{' '}
+              {tx(`最近调用「${r.label}」${statusText} · 耗时 `, `Last run "${r.label}" ${statusText} · `)}
               <strong>{(r.durationMs / 1000).toFixed(1)}s</strong>
               <span class="alb-timing-at"> · {r.finishedAt}</span>
             </span>
@@ -298,7 +312,9 @@ export const AgentLoadingBanner = defineComponent({
               class="alb-history-toggle"
               onClick={() => (showHistory.value = !showHistory.value)}
             >
-              {showHistory.value ? '收起记录' : `记录 (${props.history.length})`}
+              {showHistory.value
+                ? tx('收起记录', 'Hide runs')
+                : tx(`记录 (${props.history.length})`, `Runs (${props.history.length})`)}
             </button>
           )}
           {showHistory.value && props.history.length > 1 && (
@@ -308,7 +324,11 @@ export const AgentLoadingBanner = defineComponent({
                   <span>{item.finishedAt} · {item.label}</span>
                   <span>
                     {(item.durationMs / 1000).toFixed(1)}s ·{' '}
-                    {item.status === 'ok' ? '成功' : item.status === 'cancelled' ? '取消' : '失败'}
+                    {item.status === 'ok'
+                      ? tx('成功', 'OK')
+                      : item.status === 'cancelled'
+                        ? tx('取消', 'Cancelled')
+                        : tx('失败', 'Failed')}
                   </span>
                 </div>
               ))}

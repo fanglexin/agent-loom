@@ -21,24 +21,34 @@ import { getEngineModelOptions } from '../../../shared/modelPresets';
 import type { EngineType, SpecialistProfile } from '../../../shared/types';
 import { specialistsApi } from '../../api/specialistsApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 
-const HIRE_META: Record<SpecialistProfile['hireStatus'], { label: string; cls: string }> = {
-  hired: { label: '已正式上岗', cls: 'pill-hired' },
-  probation: { label: '试用期观察', cls: 'pill-probation' },
-  candidate: { label: '待面试考核', cls: 'pill-candidate' },
-  rejected: { label: '已淘汰', cls: 'pill-rejected' },
-};
+function getHireMeta(status: SpecialistProfile['hireStatus']): { label: string; cls: string } {
+  const map: Record<SpecialistProfile['hireStatus'], { label: string; cls: string }> = {
+    hired: { label: tx('已正式上岗', 'Hired'), cls: 'pill-hired' },
+    probation: { label: tx('试用期观察', 'Probation'), cls: 'pill-probation' },
+    candidate: { label: tx('待面试考核', 'Candidate'), cls: 'pill-candidate' },
+    rejected: { label: tx('已淘汰', 'Rejected'), cls: 'pill-rejected' },
+  };
+  return map[status] || map.candidate;
+}
 
-const EFFORT_LABELS: Record<SpecialistProfile['effort'], string> = {
-  low: '低 (快速)',
-  medium: '中 (均衡)',
-  high: '高 (深度)',
-};
+function getEffortLabel(effort: SpecialistProfile['effort']): string {
+  const map: Record<SpecialistProfile['effort'], string> = {
+    low: tx('低 (快速)', 'Low (Fast)'),
+    medium: tx('中 (均衡)', 'Medium (Balanced)'),
+    high: tx('高 (深度)', 'High (Deep)'),
+  };
+  return map[effort] || effort;
+}
 
-const SANDBOX_LABELS: Record<SpecialistProfile['sandbox'], string> = {
-  'read-only': '只读沙箱',
-  'workspace-write': '工作区可写',
-};
+function getSandboxLabel(sandbox: SpecialistProfile['sandbox']): string {
+  const map: Record<SpecialistProfile['sandbox'], string> = {
+    'read-only': tx('只读沙箱', 'Read-only'),
+    'workspace-write': tx('工作区可写', 'Workspace Write'),
+  };
+  return map[sandbox] || sandbox;
+}
 
 export const RoleDetailDrawer = defineComponent({
   name: 'RoleDetailDrawer',
@@ -95,9 +105,17 @@ export const RoleDetailDrawer = defineComponent({
         });
         await store.refreshSpecialists();
         editingBounds.value = false;
-        store.showToast(`已更新「${sp.personaName || sp.name}」的允许职责与禁止红线`);
+        const name = sp.personaName || sp.name;
+        store.showToast(
+          tx(
+            `已更新「${name}」的允许职责与禁止红线`,
+            `Updated capabilities and boundaries for "${name}"`,
+          ),
+        );
       } catch (err) {
-        store.showToast(`保存失败：${(err as Error).message}`);
+        store.showToast(
+          tx(`保存失败：${(err as Error).message}`, `Save failed: ${(err as Error).message}`),
+        );
       } finally {
         savingBounds.value = false;
       }
@@ -121,9 +139,17 @@ export const RoleDetailDrawer = defineComponent({
         });
         await store.refreshSpecialists();
         editingPrompt.value = false;
-        store.showToast(`已更新「${sp.personaName || sp.name}」的系统提示词`);
+        const name = sp.personaName || sp.name;
+        store.showToast(
+          tx(`已更新「${name}」的系统提示词`, `Updated system prompt for "${name}"`),
+        );
       } catch (err) {
-        store.showToast(`保存系统提示词失败：${(err as Error).message}`);
+        store.showToast(
+          tx(
+            `保存系统提示词失败：${(err as Error).message}`,
+            `Failed to save system prompt: ${(err as Error).message}`,
+          ),
+        );
       } finally {
         savingPrompt.value = false;
       }
@@ -169,11 +195,21 @@ export const RoleDetailDrawer = defineComponent({
           model: nextEngine === 'primary' ? 'default' : engInfo?.config.defaultModel || 'default',
         });
         await store.refreshSpecialists();
+        const name = sp.personaName || sp.name;
+        const engLabel = store.formatEngineLabel(nextEngine);
         store.showToast(
-          `已将「${sp.personaName || sp.name}」切换至 ${store.formatEngineLabel(nextEngine)}`,
+          tx(
+            `已将「${name}」切换至 ${engLabel}`,
+            `Switched "${name}" to ${engLabel}`,
+          ),
         );
       } catch (err) {
-        store.showToast(`切换引擎失败：${(err as Error).message}`);
+        store.showToast(
+          tx(
+            `切换引擎失败：${(err as Error).message}`,
+            `Failed to switch engine: ${(err as Error).message}`,
+          ),
+        );
       } finally {
         switchingEngine.value = false;
       }
@@ -188,9 +224,17 @@ export const RoleDetailDrawer = defineComponent({
       try {
         await specialistsApi.update(sp.id, { model: clean });
         await store.refreshSpecialists();
-        store.showToast(`已将「${sp.personaName || sp.name}」模型切换为 ${clean}`);
+        const name = sp.personaName || sp.name;
+        store.showToast(
+          tx(`已将「${name}」模型切换为 ${clean}`, `Switched "${name}" model to ${clean}`),
+        );
       } catch (err) {
-        store.showToast(`切换模型失败：${(err as Error).message}`);
+        store.showToast(
+          tx(
+            `切换模型失败：${(err as Error).message}`,
+            `Failed to switch model: ${(err as Error).message}`,
+          ),
+        );
       } finally {
         switchingModel.value = false;
       }
@@ -200,8 +244,8 @@ export const RoleDetailDrawer = defineComponent({
       const sp = props.specialist;
       if (!sp) return null;
 
-      const hire = HIRE_META[sp.hireStatus] || HIRE_META.candidate;
-      const avatarChar = (sp.personaName || sp.name || '专').trim().slice(0, 1);
+      const hire = getHireMeta(sp.hireStatus);
+      const avatarChar = (sp.personaName || sp.name || tx('专', 'S')).trim().slice(0, 1);
       const tags = sp.specialtyTags || [];
       const skills = sp.boundSkills || [];
       const scored = sp.interviewHistory.find((a) => a.score !== null);
@@ -227,7 +271,9 @@ export const RoleDetailDrawer = defineComponent({
                   <div class="role-drawer-title-row">
                     <span class="drawer-title">{sp.personaName || sp.name}</span>
                     <span class={`pill ${hire.cls}`}>{hire.label}</span>
-                    {sp.isMetaInterviewer && <span class="pill pill-soft">主考官</span>}
+                    {sp.isMetaInterviewer && (
+                      <span class="pill pill-soft">{tx('主考官', 'Lead Interviewer')}</span>
+                    )}
                   </div>
                   <div class="drawer-sub">
                     {sp.name}
@@ -237,7 +283,7 @@ export const RoleDetailDrawer = defineComponent({
               </div>
               <button
                 class="btn btn-sm role-drawer-close"
-                title="关闭详情 (Esc)"
+                title={tx('关闭详情 (Esc)', 'Close details (Esc)')}
                 onClick={() => emit('close')}
               >
                 <X size={15} />
@@ -247,12 +293,12 @@ export const RoleDetailDrawer = defineComponent({
             <div class="drawer-body role-drawer-body">
               {/* Tagline & Specialty Tags */}
               <section class="role-drawer-section">
-                <p class="role-drawer-tagline">{sp.tagline || '暂无角色简介'}</p>
+                <p class="role-drawer-tagline">{sp.tagline || tx('暂无角色简介', 'No tagline yet')}</p>
                 {tags.length > 0 && (
                   <div class="persona-tags">
-                    {tags.map((t) => (
-                      <span key={t} class="focus-chip">
-                        {t}
+                    {tags.map((tag) => (
+                      <span key={tag} class="focus-chip">
+                        {tag}
                       </span>
                     ))}
                   </div>
@@ -262,29 +308,35 @@ export const RoleDetailDrawer = defineComponent({
               {/* Key Stats Strip */}
               <section class="role-drawer-stats tabular">
                 <div class="role-stat-box">
-                  <span class="role-stat-label">面试战绩</span>
+                  <span class="role-stat-label">{tx('面试战绩', 'Interviews')}</span>
                   <strong class="role-stat-val">
-                    {sp.interviewHistory.length} 次
-                    {latestScore !== null ? ` · ${latestScore}分` : ''}
+                    {tx(
+                      `${sp.interviewHistory.length} 次${latestScore !== null ? ` · ${latestScore}分` : ''}`,
+                      `${sp.interviewHistory.length} run(s)${latestScore !== null ? ` · ${latestScore} pts` : ''}`,
+                    )}
                   </strong>
                 </div>
                 <div class="role-stat-box">
-                  <span class="role-stat-label">沉淀经验</span>
-                  <strong class="role-stat-val">{props.lessonCount} 条</strong>
+                  <span class="role-stat-label">{tx('沉淀经验', 'Lessons')}</span>
+                  <strong class="role-stat-val">
+                    {tx(`${props.lessonCount} 条`, `${props.lessonCount}`)}
+                  </strong>
                 </div>
                 <div class="role-stat-box">
-                  <span class="role-stat-label">历史产物</span>
-                  <strong class="role-stat-val">{props.artifactCount} 份</strong>
+                  <span class="role-stat-label">{tx('历史产物', 'Artifacts')}</span>
+                  <strong class="role-stat-val">
+                    {tx(`${props.artifactCount} 份`, `${props.artifactCount}`)}
+                  </strong>
                 </div>
               </section>
 
               {/* Runtime Configuration */}
               <section class="role-drawer-section">
-                <div class="section-label">运行与引擎配置</div>
+                <div class="section-label">{tx('运行与引擎配置', 'Runtime & Engine')}</div>
                 <div class="role-drawer-config-card">
                   <div class="role-drawer-config-grid">
                     <label class="role-config-field">
-                      <span class="role-config-label">挂载引擎</span>
+                      <span class="role-config-label">{tx('挂载引擎', 'Bound Engine')}</span>
                       <select
                         class={`select ${needsEngine ? 'select-warning' : ''}`}
                         disabled={switchingEngine.value}
@@ -294,7 +346,7 @@ export const RoleDetailDrawer = defineComponent({
                         }
                       >
                         <option value="primary">
-                          ★ 跟随主 Agent
+                          ★ {t('common.followPrimary')}
                           {store.primaryEngine.value ? ` (${store.primaryEngine.value.displayName})` : ''}
                         </option>
                         {(store.toolchain.value?.engines || []).map((eng) => (
@@ -312,7 +364,7 @@ export const RoleDetailDrawer = defineComponent({
                     </label>
 
                     <div class="role-config-field">
-                      <span class="role-config-label">使用模型</span>
+                      <span class="role-config-label">{tx('使用模型', 'Model')}</span>
                       <Select
                         size="small"
                         showSearch
@@ -330,10 +382,19 @@ export const RoleDetailDrawer = defineComponent({
                   </div>
 
                   <div class="role-runtime-pills">
-                    <span class="pill pill-soft">推理强度：{EFFORT_LABELS[sp.effort] || sp.effort}</span>
-                    <span class="pill pill-soft">沙箱：{SANDBOX_LABELS[sp.sandbox] || sp.sandbox}</span>
                     <span class="pill pill-soft">
-                      模式：{sp.promptMode === 'structured' ? '结构化契约' : '原生精简'}
+                      {tx('推理强度：', 'Effort: ')}
+                      {getEffortLabel(sp.effort)}
+                    </span>
+                    <span class="pill pill-soft">
+                      {tx('沙箱：', 'Sandbox: ')}
+                      {getSandboxLabel(sp.sandbox)}
+                    </span>
+                    <span class="pill pill-soft">
+                      {tx('模式：', 'Prompt: ')}
+                      {sp.promptMode === 'structured'
+                        ? tx('结构化契约', 'Structured')
+                        : tx('原生精简', 'Native')}
                     </span>
                   </div>
 
@@ -349,7 +410,9 @@ export const RoleDetailDrawer = defineComponent({
               {/* Capabilities: Allowed & Forbidden (Inline Editable) */}
               <section class="role-drawer-section">
                 <div class="role-section-head-row">
-                  <div class="section-label" style="margin:0;">职责与红线边界</div>
+                  <div class="section-label" style="margin:0;">
+                    {tx('职责与红线边界', 'Capabilities & Boundaries')}
+                  </div>
                   {!editingBounds.value ? (
                     <button
                       type="button"
@@ -357,7 +420,7 @@ export const RoleDetailDrawer = defineComponent({
                       onClick={startEditBounds}
                     >
                       <Pencil size={12} />
-                      编辑允许 / 红线
+                      {tx('编辑允许 / 红线', 'Edit Rules')}
                     </button>
                   ) : (
                     <div class="role-inline-edit-actions">
@@ -367,7 +430,7 @@ export const RoleDetailDrawer = defineComponent({
                         disabled={savingBounds.value}
                         onClick={() => (editingBounds.value = false)}
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -376,7 +439,7 @@ export const RoleDetailDrawer = defineComponent({
                         onClick={() => void saveBounds()}
                       >
                         <Check size={12} />
-                        {savingBounds.value ? '保存中…' : '保存'}
+                        {savingBounds.value ? t('common.saving') : t('common.save')}
                       </button>
                     </div>
                   )}
@@ -387,10 +450,17 @@ export const RoleDetailDrawer = defineComponent({
                     <div class="role-bound-card ok">
                       <div class="role-bound-head">
                         <ShieldCheck size={14} />
-                        <span>允许 ({sp.allowedCapabilities.length})</span>
+                        <span>
+                          {tx(
+                            `允许 (${sp.allowedCapabilities.length})`,
+                            `Allowed (${sp.allowedCapabilities.length})`,
+                          )}
+                        </span>
                       </div>
                       {sp.allowedCapabilities.length === 0 ? (
-                        <div class="role-empty-hint">暂未设置，点击右上角编辑添加</div>
+                        <div class="role-empty-hint">
+                          {tx('暂未设置，点击右上角编辑添加', 'Not set yet — click Edit above to add')}
+                        </div>
                       ) : (
                         <ul class="role-bound-list">
                           {sp.allowedCapabilities.map((item, idx) => (
@@ -403,10 +473,17 @@ export const RoleDetailDrawer = defineComponent({
                     <div class="role-bound-card no">
                       <div class="role-bound-head">
                         <ShieldAlert size={14} />
-                        <span>红线 / 禁区 ({sp.forbiddenCapabilities.length})</span>
+                        <span>
+                          {tx(
+                            `红线 / 禁区 (${sp.forbiddenCapabilities.length})`,
+                            `Forbidden (${sp.forbiddenCapabilities.length})`,
+                          )}
+                        </span>
                       </div>
                       {sp.forbiddenCapabilities.length === 0 ? (
-                        <div class="role-empty-hint">暂未设置，点击右上角编辑添加</div>
+                        <div class="role-empty-hint">
+                          {tx('暂未设置，点击右上角编辑添加', 'Not set yet — click Edit above to add')}
+                        </div>
                       ) : (
                         <ul class="role-bound-list">
                           {sp.forbiddenCapabilities.map((item, idx) => (
@@ -421,7 +498,12 @@ export const RoleDetailDrawer = defineComponent({
                     <div class="role-bound-card ok">
                       <div class="role-bound-head">
                         <ShieldCheck size={14} />
-                        <span>允许职责（{draftAllowed.value.length}）</span>
+                        <span>
+                          {tx(
+                            `允许职责（${draftAllowed.value.length}）`,
+                            `Allowed Capabilities (${draftAllowed.value.length})`,
+                          )}
+                        </span>
                       </div>
                       <div class="role-bound-edit-list">
                         {draftAllowed.value.map((item, idx) => (
@@ -429,7 +511,7 @@ export const RoleDetailDrawer = defineComponent({
                             <input
                               class="input role-bound-input"
                               value={item}
-                              placeholder="输入一条允许职责…"
+                              placeholder={tx('输入一条允许职责…', 'Enter an allowed capability…')}
                               onInput={(e) => {
                                 draftAllowed.value[idx] = (e.target as HTMLInputElement).value;
                               }}
@@ -437,7 +519,7 @@ export const RoleDetailDrawer = defineComponent({
                             <button
                               type="button"
                               class="btn btn-sm role-bound-remove"
-                              title="移除此条"
+                              title={tx('移除此条', 'Remove item')}
                               onClick={() => draftAllowed.value.splice(idx, 1)}
                             >
                               <X size={12} />
@@ -450,7 +532,7 @@ export const RoleDetailDrawer = defineComponent({
                           onClick={() => draftAllowed.value.push('')}
                         >
                           <Plus size={12} />
-                          添加允许项
+                          {tx('添加允许项', 'Add Allowed')}
                         </button>
                       </div>
                     </div>
@@ -458,7 +540,12 @@ export const RoleDetailDrawer = defineComponent({
                     <div class="role-bound-card no">
                       <div class="role-bound-head">
                         <ShieldAlert size={14} />
-                        <span>禁止红线（{draftForbidden.value.length}）</span>
+                        <span>
+                          {tx(
+                            `禁止红线（${draftForbidden.value.length}）`,
+                            `Forbidden Boundaries (${draftForbidden.value.length})`,
+                          )}
+                        </span>
                       </div>
                       <div class="role-bound-edit-list">
                         {draftForbidden.value.map((item, idx) => (
@@ -466,7 +553,7 @@ export const RoleDetailDrawer = defineComponent({
                             <input
                               class="input role-bound-input"
                               value={item}
-                              placeholder="输入一条禁止红线…"
+                              placeholder={tx('输入一条禁止红线…', 'Enter a forbidden rule…')}
                               onInput={(e) => {
                                 draftForbidden.value[idx] = (e.target as HTMLInputElement).value;
                               }}
@@ -474,7 +561,7 @@ export const RoleDetailDrawer = defineComponent({
                             <button
                               type="button"
                               class="btn btn-sm role-bound-remove"
-                              title="移除此条"
+                              title={tx('移除此条', 'Remove item')}
                               onClick={() => draftForbidden.value.splice(idx, 1)}
                             >
                               <X size={12} />
@@ -487,7 +574,7 @@ export const RoleDetailDrawer = defineComponent({
                           onClick={() => draftForbidden.value.push('')}
                         >
                           <Plus size={12} />
-                          添加红线
+                          {tx('添加红线', 'Add Forbidden')}
                         </button>
                       </div>
                     </div>
@@ -504,9 +591,14 @@ export const RoleDetailDrawer = defineComponent({
                     onClick={() => (promptExpanded.value = !promptExpanded.value)}
                   >
                     {promptExpanded.value ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span class="section-label" style="margin:0;">系统提示词（System Prompt）</span>
+                    <span class="section-label" style="margin:0;">
+                      {tx('系统提示词（System Prompt）', 'System Prompt')}
+                    </span>
                     <span class="role-prompt-len tabular">
-                      {(editingPrompt.value ? draftPrompt.value : sp.systemPrompt || '').length} 字
+                      {tx(
+                        `${(editingPrompt.value ? draftPrompt.value : sp.systemPrompt || '').length} 字`,
+                        `${(editingPrompt.value ? draftPrompt.value : sp.systemPrompt || '').length} chars`,
+                      )}
                     </span>
                   </button>
                   {!editingPrompt.value ? (
@@ -516,7 +608,7 @@ export const RoleDetailDrawer = defineComponent({
                       onClick={startEditPrompt}
                     >
                       <Pencil size={12} />
-                      编辑
+                      {t('common.edit')}
                     </button>
                   ) : (
                     <div class="role-inline-edit-actions">
@@ -526,7 +618,7 @@ export const RoleDetailDrawer = defineComponent({
                         disabled={savingPrompt.value}
                         onClick={() => (editingPrompt.value = false)}
                       >
-                        取消
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -535,7 +627,7 @@ export const RoleDetailDrawer = defineComponent({
                         onClick={() => void savePrompt()}
                       >
                         <Check size={12} />
-                        {savingPrompt.value ? '保存中…' : '保存'}
+                        {savingPrompt.value ? t('common.saving') : t('common.save')}
                       </button>
                     </div>
                   )}
@@ -547,34 +639,42 @@ export const RoleDetailDrawer = defineComponent({
                       class="textarea role-prompt-textarea"
                       rows={8}
                       value={draftPrompt.value}
-                      placeholder="输入简洁明确的角色系统提示词…"
+                      placeholder={tx(
+                        '输入简洁明确的角色系统提示词…',
+                        'Enter a clear, concise system prompt for this role…',
+                      )}
                       onInput={(e) => (draftPrompt.value = (e.target as HTMLTextAreaElement).value)}
                     />
                   ) : sp.systemPrompt ? (
                     <pre class="role-prompt-pre">{sp.systemPrompt}</pre>
                   ) : (
-                    <div class="role-empty-hint">暂无系统提示词，点击右上角「编辑」填写</div>
+                    <div class="role-empty-hint">
+                      {tx(
+                        '暂无系统提示词，点击右上角「编辑」填写',
+                        'No system prompt yet — click Edit above to add one',
+                      )}
+                    </div>
                   ))}
               </section>
 
               {/* Output Contract */}
               {sp.outputContract && (
                 <section class="role-drawer-section">
-                  <div class="section-label">目标结果契约</div>
+                  <div class="section-label">{tx('目标结果契约', 'Output Contract')}</div>
                   <div class="role-drawer-info-card">
                     <div class="role-contract-item">
-                      <span class="role-config-label">交付目标</span>
+                      <span class="role-config-label">{tx('交付目标', 'User Deliverable')}</span>
                       <p class="role-contract-text">{sp.outputContract.userGoal}</p>
                     </div>
                     {sp.outputContract.nextSpecialistGoal && (
                       <div class="role-contract-item">
-                        <span class="role-config-label">下游交接</span>
+                        <span class="role-config-label">{tx('下游交接', 'Downstream Handoff')}</span>
                         <p class="role-contract-text">{sp.outputContract.nextSpecialistGoal}</p>
                       </div>
                     )}
                     {sp.outputContract.requiredSections?.length > 0 && (
                       <div class="role-contract-item">
-                        <span class="role-config-label">必含章节</span>
+                        <span class="role-config-label">{tx('必含章节', 'Required Sections')}</span>
                         <div class="persona-tags">
                           {sp.outputContract.requiredSections.map((sec) => (
                             <span key={sec} class="pill pill-soft">
@@ -590,9 +690,16 @@ export const RoleDetailDrawer = defineComponent({
 
               {/* Skills */}
               <section class="role-drawer-section">
-                <div class="section-label">绑定 Skills（{skills.length}）</div>
+                <div class="section-label">
+                  {tx(`绑定 Skills（${skills.length}）`, `Bound Skills (${skills.length})`)}
+                </div>
                 {skills.length === 0 ? (
-                  <div class="role-empty-hint">暂未绑定任何 Skill，可在「编辑档案」中添加</div>
+                  <div class="role-empty-hint">
+                    {tx(
+                      '暂未绑定任何 Skill，可在「编辑档案」中添加',
+                      'No skills bound yet — add them in Full Edit',
+                    )}
+                  </div>
                 ) : (
                   <div class="persona-tags">
                     {skills.map((sk) => (
@@ -607,7 +714,7 @@ export const RoleDetailDrawer = defineComponent({
               {/* Benchmark Policy */}
               {sp.benchmarkPolicy && (
                 <section class="role-drawer-section">
-                  <div class="section-label">行业标杆准则</div>
+                  <div class="section-label">{tx('行业标杆准则', 'Benchmark Policy')}</div>
                   <div class="role-drawer-info-card">
                     <p class="role-contract-text">{sp.benchmarkPolicy}</p>
                   </div>
@@ -617,12 +724,19 @@ export const RoleDetailDrawer = defineComponent({
               {/* Recent Interview Attempts */}
               {sp.interviewHistory.length > 0 && (
                 <section class="role-drawer-section">
-                  <div class="section-label">最近面试记录（{sp.interviewHistory.length}）</div>
+                  <div class="section-label">
+                    {tx(
+                      `最近面试记录（${sp.interviewHistory.length}）`,
+                      `Recent Interviews (${sp.interviewHistory.length})`,
+                    )}
+                  </div>
                   <div class="role-history-list">
                     {sp.interviewHistory.slice(0, 5).map((att) => (
                       <div key={att.id} class="role-history-item">
                         <div class="role-history-top">
-                          <span class="role-history-title">{att.caseTitle || '实战面试'}</span>
+                          <span class="role-history-title">
+                            {att.caseTitle || tx('实战面试', 'Practical Interview')}
+                          </span>
                           <span
                             class={`pill ${
                               att.verdict === 'pass'
@@ -632,7 +746,11 @@ export const RoleDetailDrawer = defineComponent({
                                   : 'pill-probation'
                             }`}
                           >
-                            {att.score !== null ? `${att.score} 分` : att.verdict === 'pass' ? '通过' : '待评'}
+                            {att.score !== null
+                              ? tx(`${att.score} 分`, `${att.score} pts`)
+                              : att.verdict === 'pass'
+                                ? tx('通过', 'Pass')
+                                : tx('待评', 'Pending')}
                           </span>
                         </div>
                         <div class="role-history-meta tabular">
@@ -657,29 +775,29 @@ export const RoleDetailDrawer = defineComponent({
               <button
                 class="btn btn-sm btn-danger"
                 onClick={() => emit('delete', sp)}
-                title="删除该角色"
+                title={tx('删除该角色', 'Delete this role')}
               >
                 <Trash2 size={13} />
-                删除角色
+                {tx('删除角色', 'Delete')}
               </button>
 
               <div class="role-drawer-footer-actions">
                 <button
                   class="btn btn-sm"
-                  title="克隆同岗位变体"
+                  title={tx('克隆同岗位变体', 'Clone as a variant')}
                   onClick={() => emit('clone', sp)}
                 >
                   <Copy size={13} />
-                  克隆
+                  {tx('克隆', 'Clone')}
                 </button>
                 {!sp.isMetaInterviewer && (
                   <button
                     class="btn btn-sm"
-                    title="加入当前编排流程"
+                    title={tx('加入当前编排流程', 'Add to active workflow')}
                     onClick={() => emit('add-to-flow', sp)}
                   >
                     <Plus size={13} />
-                    流程
+                    {tx('流程', 'Workflow')}
                   </button>
                 )}
                 <button
@@ -687,25 +805,25 @@ export const RoleDetailDrawer = defineComponent({
                   onClick={() => emit('edit', sp)}
                 >
                   <Edit3 size={13} />
-                  {needsEngine ? '配置引擎' : '完整编辑'}
+                  {needsEngine ? tx('配置引擎', 'Bind Engine') : tx('完整编辑', 'Full Edit')}
                 </button>
                 {sp.hireStatus !== 'hired' && (
                   <button
                     class="btn btn-sm btn-success"
-                    title="跳过面试考核，一键正式上岗"
+                    title={tx('跳过面试考核，一键正式上岗', 'Skip interview and hire directly')}
                     onClick={() => emit('direct-hire', sp)}
                   >
                     <Zap size={13} />
-                    一键上岗
+                    {tx('一键上岗', 'Hire Now')}
                   </button>
                 )}
                 <button class="btn btn-sm btn-accent" onClick={() => emit('interview', sp)}>
                   <Sparkles size={13} />
-                  面试
+                  {tx('面试', 'Interview')}
                 </button>
                 <button class="btn btn-sm btn-primary" onClick={() => emit('consult', sp)}>
                   <MessageSquare size={13} />
-                  提问
+                  {tx('提问', 'Ask')}
                 </button>
               </div>
             </div>

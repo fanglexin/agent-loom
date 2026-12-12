@@ -2,13 +2,17 @@ import { ChevronRight, Cpu, MessageSquare, Sparkles, Trash2, Zap } from 'lucide-
 import { computed, defineComponent } from 'vue';
 import type { SpecialistProfile } from '../../../shared/types';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 
-const HIRE_META: Record<SpecialistProfile['hireStatus'], { label: string; cls: string }> = {
-  hired: { label: '已正式上岗', cls: 'pill-hired' },
-  probation: { label: '试用期观察', cls: 'pill-probation' },
-  candidate: { label: '待面试考核', cls: 'pill-candidate' },
-  rejected: { label: '已淘汰', cls: 'pill-rejected' },
-};
+function getHireMeta(status: SpecialistProfile['hireStatus']): { label: string; cls: string } {
+  const map: Record<SpecialistProfile['hireStatus'], { label: string; cls: string }> = {
+    hired: { label: tx('已正式上岗', 'Hired'), cls: 'pill-hired' },
+    probation: { label: tx('试用期观察', 'Probation'), cls: 'pill-probation' },
+    candidate: { label: tx('待面试考核', 'Candidate'), cls: 'pill-candidate' },
+    rejected: { label: tx('已淘汰', 'Rejected'), cls: 'pill-rejected' },
+  };
+  return map[status] || map.candidate;
+}
 
 export const PersonaCard = defineComponent({
   name: 'PersonaCard',
@@ -23,7 +27,7 @@ export const PersonaCard = defineComponent({
     const store = useGuildStore();
 
     const avatarChar = computed(() => {
-      const text = (props.specialist.personaName || props.specialist.name || '专').trim();
+      const text = (props.specialist.personaName || props.specialist.name || tx('专', 'S')).trim();
       return text.slice(0, 1);
     });
 
@@ -36,7 +40,9 @@ export const PersonaCard = defineComponent({
       const sp = props.specialist;
       if (!sp.engine || sp.engine === 'primary') {
         const primaryName = store.primaryEngine.value?.displayName;
-        return primaryName ? `跟随主 Agent (${primaryName})` : '跟随主 Agent';
+        return primaryName
+          ? tx(`跟随主 Agent (${primaryName})`, `Follow Primary (${primaryName})`)
+          : t('common.followPrimary');
       }
       const eng = store.toolchain.value?.engines.find((e) => e.engine === sp.engine);
       return eng?.displayName || sp.engine;
@@ -44,12 +50,12 @@ export const PersonaCard = defineComponent({
 
     const modelSummary = computed(() => {
       const m = (props.specialist.model || '').trim();
-      return !m || m === 'default' ? '默认模型' : m;
+      return !m || m === 'default' ? tx('默认模型', 'Default model') : m;
     });
 
     return () => {
       const sp = props.specialist;
-      const hire = HIRE_META[sp.hireStatus] || HIRE_META.candidate;
+      const hire = getHireMeta(sp.hireStatus);
       const tags = sp.specialtyTags || [];
       const skills = sp.boundSkills || [];
       const needsEngine = sp.engineConfigured === false;
@@ -59,7 +65,10 @@ export const PersonaCard = defineComponent({
           class={`persona-card persona-card-compact ${props.selected ? 'is-selected' : ''}`}
           tabindex={0}
           role="button"
-          aria-label={`查看角色 ${sp.personaName || sp.name} 详情`}
+          aria-label={tx(
+            `查看角色 ${sp.personaName || sp.name} 详情`,
+            `View details for ${sp.personaName || sp.name}`,
+          )}
           onClick={() => emit('select', sp)}
           onKeydown={(e: KeyboardEvent) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -83,7 +92,7 @@ export const PersonaCard = defineComponent({
                 </div>
                 <div class="persona-role-sub">
                   {sp.name} · v{sp.version}
-                  {sp.isMetaInterviewer ? ' · 主考官' : ''}
+                  {sp.isMetaInterviewer ? tx(' · 主考官', ' · Lead Interviewer') : ''}
                 </div>
               </div>
             </div>
@@ -94,9 +103,9 @@ export const PersonaCard = defineComponent({
 
             {tags.length > 0 && (
               <div class="persona-tags">
-                {tags.slice(0, 3).map((t) => (
-                  <span key={t} class="focus-chip">
-                    {t}
+                {tags.slice(0, 3).map((tag) => (
+                  <span key={tag} class="focus-chip">
+                    {tag}
                   </span>
                 ))}
                 {tags.length > 3 && <span class="focus-chip focus-chip-more">+{tags.length - 3}</span>}
@@ -106,7 +115,10 @@ export const PersonaCard = defineComponent({
             <div class="persona-summary-strip tabular">
               <div
                 class={`persona-engine-pill ${needsEngine ? 'is-warn' : ''}`}
-                title={`引擎：${engineSummary.value} · 模型：${modelSummary.value}`}
+                title={tx(
+                  `引擎：${engineSummary.value} · 模型：${modelSummary.value}`,
+                  `Engine: ${engineSummary.value} · Model: ${modelSummary.value}`,
+                )}
               >
                 <Cpu size={12} />
                 <span class="persona-engine-text">{engineSummary.value}</span>
@@ -117,13 +129,16 @@ export const PersonaCard = defineComponent({
               <div class="persona-metrics-line">
                 <span>
                   {sp.interviewHistory.length > 0
-                    ? `面试 ${sp.interviewHistory.length} 次${latestScore.value !== null ? ` (${latestScore.value}分)` : ''}`
-                    : '未面试'}
+                    ? tx(
+                        `面试 ${sp.interviewHistory.length} 次${latestScore.value !== null ? ` (${latestScore.value}分)` : ''}`,
+                        `${sp.interviewHistory.length} interview(s)${latestScore.value !== null ? ` (${latestScore.value} pts)` : ''}`,
+                      )
+                    : tx('未面试', 'Not interviewed')}
                 </span>
                 <span class="persona-dot">·</span>
-                <span>{props.lessonCount} 经验</span>
+                <span>{tx(`${props.lessonCount} 经验`, `${props.lessonCount} lessons`)}</span>
                 <span class="persona-dot">·</span>
-                <span>{props.artifactCount} 产物</span>
+                <span>{tx(`${props.artifactCount} 产物`, `${props.artifactCount} artifacts`)}</span>
                 {skills.length > 0 && (
                   <>
                     <span class="persona-dot">·</span>
@@ -143,16 +158,16 @@ export const PersonaCard = defineComponent({
                   onClick={() => emit('consult', sp)}
                 >
                   <MessageSquare size={12} />
-                  提问
+                  {tx('提问', 'Ask')}
                 </button>
                 {sp.hireStatus !== 'hired' ? (
                   <button
                     class="btn btn-sm btn-success"
-                    title="跳过面试考核，一键正式上岗"
+                    title={tx('跳过面试考核，一键正式上岗', 'Skip interview and hire directly')}
                     onClick={() => emit('direct-hire', sp)}
                   >
                     <Zap size={12} />
-                    一键上岗
+                    {tx('一键上岗', 'Hire Now')}
                   </button>
                 ) : (
                   <button
@@ -160,7 +175,7 @@ export const PersonaCard = defineComponent({
                     onClick={() => emit('interview', sp)}
                   >
                     <Sparkles size={12} />
-                    面试
+                    {tx('面试', 'Interview')}
                   </button>
                 )}
               </div>
@@ -168,14 +183,17 @@ export const PersonaCard = defineComponent({
               <div class="persona-actions-right">
                 <button
                   class="btn btn-sm persona-icon-danger"
-                  title="删除角色"
-                  aria-label={`删除角色 ${sp.personaName || sp.name}`}
+                  title={tx('删除角色', 'Delete role')}
+                  aria-label={tx(
+                    `删除角色 ${sp.personaName || sp.name}`,
+                    `Delete role ${sp.personaName || sp.name}`,
+                  )}
                   onClick={() => emit('delete', sp)}
                 >
                   <Trash2 size={13} />
                 </button>
                 <span class="persona-detail-hint">
-                  详情
+                  {tx('详情', 'Details')}
                   <ChevronRight size={13} />
                 </span>
               </div>

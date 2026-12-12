@@ -12,6 +12,8 @@ import Antd from 'ant-design-vue';
 import { createApp } from 'vue';
 import App from './App';
 import { initAppearancePrefs } from './composables/useAppearancePrefs';
+import { initI18n } from './i18n';
 
 initAppearancePrefs();
+initI18n();
 createApp(App).use(Antd).mount('#app');

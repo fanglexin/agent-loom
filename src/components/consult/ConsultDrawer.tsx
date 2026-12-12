@@ -3,6 +3,7 @@ import type { ConsultSession, SandboxMode } from '../../../shared/types';
 import { consultApi } from '../../api/consultApi';
 import { memoryApi } from '../../api/memoryApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 import { AgentLoadingBanner, useAgentTaskTimer } from '../common/AgentLoadingBanner';
 import { DirectoryPicker } from '../common/DirectoryPicker';
 import { MarkdownView } from '../common/MarkdownView';
@@ -91,14 +92,16 @@ export const ConsultDrawer = defineComponent({
 
         question.value = '';
         const res = await consultTimer.run(
-          `向「${activeSp.value?.personaName || activeSp.value?.name || '专家'}」提问`,
+          t('consult.askLabel', {
+            name: activeSp.value?.personaName || activeSp.value?.name || tx('专家', 'Specialist'),
+          }),
           () => consultApi.sendMessage(sess!.id, text, false),
         );
         activeSession.value = res.session;
         sessions.value = await consultApi.listSessions(store.consultSpecialistId.value);
         await store.refreshArtifactCounts();
       } catch (err) {
-        store.showToast(`提问失败：${(err as Error).message}`);
+        store.showToast(t('consult.askFailed', { msg: (err as Error).message }));
       } finally {
         sending.value = false;
       }
@@ -119,14 +122,14 @@ export const ConsultDrawer = defineComponent({
         activeSession.value = res.session;
         await store.refreshArtifactCounts();
       } catch (err) {
-        store.showToast(`提交失败：${(err as Error).message}`);
+        store.showToast(t('consult.submitFailed', { msg: (err as Error).message }));
       } finally {
         sending.value = false;
       }
     }
 
     async function quickCorrectMessage(msgId: string, content: string) {
-      const fb = window.prompt('输入你对这条回答的纠偏意见（先提醒总结优化，绝不私自注入）：');
+      const fb = window.prompt(t('consult.correctPrompt'));
       if (!fb || fb.trim().length < 4 || !activeSession.value) return;
       await memoryApi.createCorrection({
         specialistId: activeSession.value.specialistId,
@@ -157,11 +160,11 @@ export const ConsultDrawer = defineComponent({
             <div class="drawer-header">
               <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
                 <div class="persona-avatar sm" style={{ background: sp?.color || '#334155' }}>
-                  {(sp?.personaName || sp?.name || '专').slice(0, 1)}
+                  {(sp?.personaName || sp?.name || tx('专', 'A')).slice(0, 1)}
                 </div>
                 <div style="min-width:0;flex:1;">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <span class="drawer-title">💬 单专家直连提问</span>
+                    <span class="drawer-title">{t('consult.title')}</span>
                     <select
                       class="select"
                       style="width:210px;padding:4px 8px;"
@@ -172,25 +175,25 @@ export const ConsultDrawer = defineComponent({
                     >
                       {store.specialists.value.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.personaName || s.name} ({s.engineConfigured === false ? '待配引擎' : store.formatEngineLabel(s.engine)})
+                          {s.personaName || s.name} ({s.engineConfigured === false ? t('common.unconfiguredEngine') : store.formatEngineLabel(s.engine)})
                         </option>
                       ))}
                     </select>
                   </div>
                   <div class="drawer-sub">
-                    能自己做的直接出标准结果，缺外部硬资源才弹表单；全部回答永久留档至产物库
+                    {t('consult.subtitle')}
                   </div>
                 </div>
               </div>
               <div style="display:flex;gap:6px;flex-shrink:0;">
                 <button class="btn btn-sm" onClick={startNewSession}>
-                  + 新对话
+                  {t('consult.newChat')}
                 </button>
                 <button class="btn btn-sm" onClick={() => (wideMode.value = !wideMode.value)}>
-                  {wideMode.value ? '窄屏' : '⤢ 全宽'}
+                  {wideMode.value ? t('common.narrowWidth') : t('common.fullWidth')}
                 </button>
                 <button class="btn btn-sm" onClick={() => (store.consultDrawerOpen.value = false)}>
-                  关闭
+                  {t('common.close')}
                 </button>
               </div>
             </div>
@@ -206,7 +209,9 @@ export const ConsultDrawer = defineComponent({
                   if (id) void openSession(id);
                 }}
               >
-                <option value="">{sessions.value.length ? '切换历史会话…' : '首次新会话'}</option>
+                <option value="">
+                  {sessions.value.length ? t('consult.switchSession') : t('consult.firstSession')}
+                </option>
                 {sessions.value.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.title}
@@ -216,7 +221,7 @@ export const ConsultDrawer = defineComponent({
               <div style="flex:1;min-width:200px;">
                 <DirectoryPicker
                   modelValue={targetRepo.value}
-                  placeholder="工作区（选填，留空纯咨询）"
+                  placeholder={t('consult.workspacePlaceholder')}
                   compact
                   onUpdate:modelValue={(v) => (targetRepo.value = v)}
                 />
@@ -228,8 +233,8 @@ export const ConsultDrawer = defineComponent({
                 disabled={sp?.engine === 'codex' || sp?.engine === 'ocr'}
                 onChange={(e) => (sandbox.value = (e.target as HTMLSelectElement).value as SandboxMode)}
               >
-                <option value="read-only">只读咨询</option>
-                <option value="workspace-write">工作区可写</option>
+                <option value="read-only">{t('consult.readOnlyMode')}</option>
+                <option value="workspace-write">{t('consult.writeMode')}</option>
               </select>
             </div>
 
@@ -238,10 +243,10 @@ export const ConsultDrawer = defineComponent({
               {messages.length === 0 && !isStreamingHere ? (
                 <div class="empty-card" style="margin:12px 0;">
                   <strong style="display:block;margin-bottom:6px;">
-                    向「{sp?.personaName || sp?.name}」直接提问
+                    {t('consult.emptyTitle', { name: sp?.personaName || sp?.name || '' })}
                   </strong>
                   <div style="font-size:12px;">
-                    {sp?.outputContract?.userGoal || '直接描述你的问题，专家会按标准契约交付可直接落地的方案。'}
+                    {sp?.outputContract?.userGoal || t('consult.emptyFallback')}
                   </div>
                 </div>
               ) : (
@@ -250,15 +255,15 @@ export const ConsultDrawer = defineComponent({
                     <div class="consult-msg-meta">
                       <strong>
                         {m.role === 'user'
-                          ? '👤 你'
+                          ? t('consult.roleUser')
                           : m.role === 'resource_submission'
-                            ? '📦 已补充外部资源'
+                            ? t('consult.roleResource')
                             : `🤖 ${sp?.personaName || sp?.name}`}
                       </strong>
                       <span class="tabular" style="color:var(--text-muted);font-size:11px;">
                         {m.createdAt.slice(11, 19)}
                         {m.durationMs ? ` · ${(m.durationMs / 1000).toFixed(1)}s` : ''}
-                        {m.artifactId ? ' · 已留档产物' : ''}
+                        {m.artifactId ? tx(' · 已留档产物', ' · Archived') : ''}
                       </span>
                     </div>
 
@@ -266,7 +271,7 @@ export const ConsultDrawer = defineComponent({
                       <>
                         {m.thinking && (
                           <details class="consult-thinking-details">
-                            <summary>查看思考推理过程</summary>
+                            <summary>{tx('查看思考推理过程', 'View reasoning trace')}</summary>
                             <MarkdownView content={m.thinking} variant="thinking" />
                           </details>
                         )}
@@ -285,7 +290,9 @@ export const ConsultDrawer = defineComponent({
                         )}
                         {m.handoff && (
                           <details class="consult-thinking-details" style="margin-top:6px;">
-                            <summary>🤝 查看给下一位专家的交接包（Handoff）</summary>
+                            <summary>
+                              {tx('🤝 查看给下一位专家的交接包（Handoff）', '🤝 View handoff package for next role')}
+                            </summary>
                             <MarkdownView content={m.handoff} variant="compact" />
                           </details>
                         )}
@@ -294,17 +301,20 @@ export const ConsultDrawer = defineComponent({
                             class="btn btn-sm"
                             onClick={() => quickCorrectMessage(m.id, m.content)}
                           >
-                            💬 纠偏总结
+                            {tx('💬 纠偏总结', '💬 Feedback')}
                           </button>
                           <button
                             class="btn btn-sm"
                             onClick={() =>
                               store.launchRequirementInWorkflow(
-                                `基于与「${sp?.personaName || sp?.name}」的讨论结论继续落地：\n\n${m.handoff || m.content.slice(0, 1200)}`,
+                                tx(
+                                  `基于与「${sp?.personaName || sp?.name}」的讨论结论继续落地：\n\n${m.handoff || m.content.slice(0, 1200)}`,
+                                  `Continue implementing based on discussion with "${sp?.personaName || sp?.name}":\n\n${m.handoff || m.content.slice(0, 1200)}`,
+                                ),
                               )
                             }
                           >
-                            🚀 带此结论去跑流程
+                            {tx('🚀 带此结论去跑流程', '🚀 Run Workflow with This')}
                           </button>
                         </div>
                       </>
@@ -318,7 +328,10 @@ export const ConsultDrawer = defineComponent({
               {isStreamingHere && (
                 <div class="consult-msg role-assistant">
                   <div class="consult-msg-meta">
-                    <strong>🤖 {sp?.personaName || sp?.name}（实时输出中…）</strong>
+                    <strong>
+                      🤖 {sp?.personaName || sp?.name}
+                      {tx('（实时输出中…）', ' (Streaming…)')}
+                    </strong>
                     <span class="pill pill-checkpoint tabular">
                       ⏱ {(consultTimer.elapsedMs.value / 1000).toFixed(1)}s
                     </span>
@@ -343,7 +356,7 @@ export const ConsultDrawer = defineComponent({
                     content={store.consultLiveStream.response}
                     streaming
                     variant="answer"
-                    emptyText="正在等待引擎思考与首字返回…"
+                    emptyText={tx('正在等待引擎思考与首字返回…', 'Waiting for engine response…')}
                   />
                 </div>
               )}
@@ -372,7 +385,10 @@ export const ConsultDrawer = defineComponent({
                   rows={2}
                   style="flex:1;min-height:54px;"
                   value={question.value}
-                  placeholder="直接输入你的问题或粘贴报错/代码片段（Ctrl + Enter 发送）"
+                  placeholder={tx(
+                    '直接输入你的问题或粘贴报错/代码片段（Ctrl + Enter 发送）',
+                    'Type your question or paste errors/code snippets (Ctrl + Enter to send)',
+                  )}
                   onInput={(e) => (question.value = (e.target as HTMLTextAreaElement).value)}
                   onKeydown={(e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') void sendQuestion();
@@ -384,7 +400,7 @@ export const ConsultDrawer = defineComponent({
                   disabled={sending.value || !question.value.trim()}
                   onClick={sendQuestion}
                 >
-                  {sending.value ? '回答中…' : '发送提问'}
+                  {sending.value ? tx('回答中…', 'Replying…') : tx('发送提问', 'Send')}
                 </button>
               </div>
             </div>

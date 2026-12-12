@@ -2,7 +2,7 @@
 
 - 状态：**已记录（待后续排期实施）**
 - 记录日期：2026-12-04
-- 适用项目：`d:\edgeros\agent-guild`
+- 适用项目：项目根目录
 
 ---
 
@@ -60,7 +60,7 @@ L0  global                                 ← 全行业通用铁律（安全底
 ## 4. 目标物理目录结构
 
 ```text
-d:\edgeros\agent-guild\
+./
 └── data/
     ├── catalog/                             # [Control Plane · 入 Git]
     │   ├── global/

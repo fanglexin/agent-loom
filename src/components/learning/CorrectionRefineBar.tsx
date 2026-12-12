@@ -1,6 +1,7 @@
 import { defineComponent } from 'vue';
 import { useCorrectionFlow } from '../../composables/useCorrectionFlow';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 
 export const CorrectionRefineBar = defineComponent({
   name: 'CorrectionRefineBar',
@@ -21,9 +22,13 @@ export const CorrectionRefineBar = defineComponent({
           {reminder && !flow.refineOpen.value && (
             <div class="correction-reminder-bar" role="status">
               <div class="cr-head">
-                <span class="pill pill-checkpoint">💡 检测到人工纠偏</span>
+                <span class="pill pill-checkpoint">
+                  {tx('💡 检测到人工纠偏', '💡 Correction feedback detected')}
+                </span>
                 <span style="font-size:12px;color:var(--text-secondary);">
-                  针对 <strong>{spName(reminder.specialistId)}</strong> · 暂未注入任何 Prompt
+                  {tx('针对 ', 'For ')}
+                  <strong>{spName(reminder.specialistId)}</strong>
+                  {tx(' · 暂未注入任何 Prompt', ' · Not injected into any prompt yet')}
                 </span>
               </div>
               <div class="cr-quote">“{reminder.rawFeedback.slice(0, 120)}”</div>
@@ -32,17 +37,17 @@ export const CorrectionRefineBar = defineComponent({
                   class="btn btn-sm btn-primary"
                   onClick={() => flow.openRefineForCorrection(reminder)}
                 >
-                  ✨ 立即总结优化
+                  {tx('✨ 立即总结优化', '✨ Summarize Now')}
                 </button>
                 <button class="btn btn-sm" onClick={() => flow.keepInInbox()}>
-                  📥 放入待整理收件箱
+                  {tx('📥 放入待整理收件箱', '📥 Save to Inbox')}
                 </button>
                 <button
                   class="btn btn-sm"
                   style="color:var(--text-muted);"
                   onClick={() => flow.dismissCorrection(reminder)}
                 >
-                  忽略
+                  {tx('忽略', 'Dismiss')}
                 </button>
               </div>
             </div>
@@ -59,25 +64,32 @@ export const CorrectionRefineBar = defineComponent({
               <aside class="drawer-panel">
                 <div class="drawer-header">
                   <div>
-                    <div class="drawer-title">先总结优化，再决定是否注入</div>
+                    <div class="drawer-title">
+                      {tx('先总结优化，再决定是否注入', 'Summarize First, Then Decide Injection')}
+                    </div>
                     <div class="drawer-sub">
-                      目标专家：{spName(flow.draftForm.specialistId)} · 必须满足「可复用 / 有实证 / 有边界」三门槛
+                      {tx(
+                        `目标专家：${spName(flow.draftForm.specialistId)} · 必须满足「可复用 / 有实证 / 有边界」三门槛`,
+                        `Target role: ${spName(flow.draftForm.specialistId)} · Must be reusable, evidenced, and bounded`,
+                      )}
                     </div>
                   </div>
                   <button class="btn btn-sm" onClick={() => (flow.refineOpen.value = false)}>
-                    稍后处理
+                    {t('correctionBar.dismiss')}
                   </button>
                 </div>
 
                 <div class="drawer-body">
                   <div class="raw-feedback-callout">
-                    <div class="section-label" style="margin-bottom:4px;">原始纠错内容</div>
+                    <div class="section-label" style="margin-bottom:4px;">
+                      {tx('原始纠错内容', 'Raw Correction Feedback')}
+                    </div>
                     <div>{flow.currentCorrection.value.rawFeedback}</div>
                   </div>
 
                   <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
                     <label class="field-mini">
-                      <span>经验标题 *</span>
+                      <span>{tx('经验标题 *', 'Lesson Title *')}</span>
                       <input
                         class="input"
                         value={flow.draftForm.title}
@@ -85,7 +97,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>触发场景（什么时候容易踩坑）*</span>
+                      <span>{tx('触发场景（什么时候容易踩坑）*', 'Trigger Scenario (when this pitfall occurs) *')}</span>
                       <input
                         class="input"
                         value={flow.draftForm.trigger}
@@ -93,7 +105,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>根因分析 *</span>
+                      <span>{tx('根因分析 *', 'Root Cause *')}</span>
                       <textarea
                         class="textarea"
                         rows={2}
@@ -102,7 +114,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>可执行优化规则（注入后专家将遵循）*</span>
+                      <span>{tx('可执行优化规则（注入后专家将遵循）*', 'Actionable Rule (followed after injection) *')}</span>
                       <textarea
                         class="textarea"
                         rows={2}
@@ -111,7 +123,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>实证来源 *</span>
+                      <span>{tx('实证来源 *', 'Evidence Source *')}</span>
                       <input
                         class="input"
                         value={flow.draftForm.evidence}
@@ -119,7 +131,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>适用边界（防止规则过度泛化污染）*</span>
+                      <span>{tx('适用边界（防止规则过度泛化污染）*', 'Scope Boundary (prevents over-generalization) *')}</span>
                       <input
                         class="input"
                         value={flow.draftForm.boundary}
@@ -127,7 +139,7 @@ export const CorrectionRefineBar = defineComponent({
                       />
                     </label>
                     <label class="field-mini">
-                      <span>严重级别</span>
+                      <span>{tx('严重级别', 'Severity')}</span>
                       <select
                         class="select"
                         value={flow.draftForm.severity}
@@ -135,10 +147,10 @@ export const CorrectionRefineBar = defineComponent({
                           (flow.draftForm.severity = (e.target as HTMLSelectElement).value as any)
                         }
                       >
-                        <option value="critical">critical（阻断级）</option>
-                        <option value="high">high（高优先级）</option>
-                        <option value="medium">medium（常规）</option>
-                        <option value="low">low（提示）</option>
+                        <option value="critical">{tx('critical（阻断级）', 'critical (Blocking)')}</option>
+                        <option value="high">{tx('high（高优先级）', 'high (High)')}</option>
+                        <option value="medium">{tx('medium（常规）', 'medium (Medium)')}</option>
+                        <option value="low">{tx('low（提示）', 'low (Info)')}</option>
                       </select>
                     </label>
 
@@ -151,12 +163,17 @@ export const CorrectionRefineBar = defineComponent({
                             (flow.promoteForm.enabled = (e.target as HTMLInputElement).checked)
                           }
                         />
-                        <span>同时配置为 L3 确定性正则硬门禁（可选）</span>
+                        <span>
+                          {tx(
+                            '同时配置为 L3 确定性正则硬门禁（可选）',
+                            'Also configure as an L3 deterministic regex Hard Gate (optional)',
+                          )}
+                        </span>
                       </label>
                       {flow.promoteForm.enabled && (
                         <div class="form-grid-2" style="margin-top:8px;">
                           <label class="field-mini">
-                            <span>文件 Glob</span>
+                            <span>{tx('文件 Glob', 'File Glob')}</span>
                             <input
                               class="input"
                               value={flow.promoteForm.fileGlob}
@@ -166,7 +183,7 @@ export const CorrectionRefineBar = defineComponent({
                             />
                           </label>
                           <label class="field-mini">
-                            <span>规则类型</span>
+                            <span>{tx('规则类型', 'Rule Kind')}</span>
                             <select
                               class="select"
                               value={flow.promoteForm.kind}
@@ -174,16 +191,20 @@ export const CorrectionRefineBar = defineComponent({
                                 (flow.promoteForm.kind = (e.target as HTMLSelectElement).value as any)
                               }
                             >
-                              <option value="forbid_regex">forbid_regex（禁止命中）</option>
-                              <option value="require_regex">require_regex（必须包含）</option>
+                              <option value="forbid_regex">
+                                {tx('forbid_regex（禁止命中）', 'forbid_regex (Must NOT match)')}
+                              </option>
+                              <option value="require_regex">
+                                {tx('require_regex（必须包含）', 'require_regex (Must match)')}
+                              </option>
                             </select>
                           </label>
                           <label class="field-mini" style="grid-column:1 / -1;">
-                            <span>正则表达式 Pattern</span>
+                            <span>{tx('正则表达式 Pattern', 'Regex Pattern')}</span>
                             <input
                               class="input"
                               value={flow.promoteForm.pattern}
-                              placeholder="如：transition:\\s*all"
+                              placeholder={tx('如：transition:\\s*all', 'e.g. transition:\\s*all')}
                               onInput={(e) =>
                                 (flow.promoteForm.pattern = (e.target as HTMLInputElement).value)
                               }
@@ -196,21 +217,23 @@ export const CorrectionRefineBar = defineComponent({
                 </div>
 
                 <div class="drawer-footer">
-                  <div class="section-label" style="margin-bottom:6px;">最后一步：由你明确决定是否注入</div>
+                  <div class="section-label" style="margin-bottom:6px;">
+                    {tx('最后一步：由你明确决定是否注入', 'Final Step: Explicitly Decide Whether to Inject')}
+                  </div>
                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
                     <button
                       class="btn"
                       disabled={flow.refineBusy.value}
                       onClick={() => flow.submitRefineDecision('draft')}
                     >
-                      📝 仅存草案（暂不注入）
+                      {tx('📝 仅存草案（暂不注入）', '📝 Save as Draft Only')}
                     </button>
                     <button
                       class="btn btn-primary"
                       disabled={flow.refineBusy.value}
                       onClick={() => flow.submitRefineDecision('soft')}
                     >
-                      💉 确认并注入专家（L1 生效）
+                      {tx('💉 确认并注入专家（L1 生效）', '💉 Confirm & Inject (L1 Active)')}
                     </button>
                     {flow.promoteForm.enabled && (
                       <button
@@ -218,7 +241,7 @@ export const CorrectionRefineBar = defineComponent({
                         disabled={flow.refineBusy.value}
                         onClick={() => flow.submitRefineDecision('hard_gate')}
                       >
-                        🛡️ 晋升为 L3 硬门禁
+                        {tx('🛡️ 晋升为 L3 硬门禁', '🛡️ Promote to L3 Hard Gate')}
                       </button>
                     )}
                   </div>

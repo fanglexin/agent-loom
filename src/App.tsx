@@ -1,5 +1,4 @@
-import { ConfigProvider } from 'ant-design-vue';
-import zhCN from 'ant-design-vue/es/locale/zh_CN';
+import { ConfigProvider, Modal } from 'ant-design-vue';
 import { computed, defineComponent, onMounted, ref } from 'vue';
 import {
   ClipboardCheck,
@@ -8,9 +7,12 @@ import {
   MessageSquare,
   Plug,
   RefreshCw,
+  Settings,
   Sparkles,
   Users,
 } from 'lucide-vue-next';
+import { antLocale, languagePreference, setLocale, t } from './i18n';
+import type { LanguagePreference } from './i18n';
 import { BrandLogo } from './components/BrandLogo';
 import { ConsultDrawer } from './components/consult/ConsultDrawer';
 import { EngineDeviceDrawer } from './components/engine/EngineDeviceDrawer';
@@ -43,14 +45,24 @@ const ANT_THEME = {
 
 type TabKey = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
 
-const TAB_META: Record<TabKey, { group: string; label: string }> = {
-  mission: { group: '工作台', label: '总控看板' },
-  workflow: { group: '工作台', label: '任务流程' },
-  roles: { group: '工作台', label: '百官名册' },
-  interview: { group: '工作台', label: '考功试才' },
-  learning: { group: '工作台', label: '史馆实录' },
-  agents: { group: '引擎与系统', label: 'Agent 接入' },
-};
+function getTabMeta(tab: TabKey): { group: string; label: string } {
+  switch (tab) {
+    case 'mission':
+      return { group: t('nav.group.workspace'), label: t('nav.mission') };
+    case 'workflow':
+      return { group: t('nav.group.workspace'), label: t('nav.workflow') };
+    case 'roles':
+      return { group: t('nav.group.workspace'), label: t('nav.roles') };
+    case 'interview':
+      return { group: t('nav.group.workspace'), label: t('nav.interview') };
+    case 'learning':
+      return { group: t('nav.group.workspace'), label: t('nav.learning') };
+    case 'agents':
+      return { group: t('nav.group.system'), label: t('nav.agents') };
+    default:
+      return { group: t('nav.group.workspace'), label: t('app.brandTitle') };
+  }
+}
 
 export default defineComponent({
   name: 'App',
@@ -58,6 +70,7 @@ export default defineComponent({
     const store = useGuildStore();
     const { prefs, updateAppearancePrefs } = useAppearancePrefs();
     const refreshing = ref(false);
+    const settingsOpen = ref(false);
 
     onMounted(() => {
       void store.bootstrapGuild();
@@ -65,7 +78,7 @@ export default defineComponent({
 
     const primaryEngineLabel = computed(() => {
       const pid = store.primaryEngineId.value;
-      if (!pid) return '未配置主 Agent';
+      if (!pid) return t('footer.noPrimaryEngine');
       const found = (store.toolchain.value?.engines || []).find((e) => e.engine === pid);
       return found ? found.displayName : pid;
     });
@@ -96,7 +109,7 @@ export default defineComponent({
       refreshing.value = true;
       try {
         await Promise.all([store.refreshToolchain(), store.refreshLocalDiscovery()]);
-        store.showToast('已刷新引擎状态与本机探索');
+        store.showToast(t('header.refreshedToast'));
       } finally {
         refreshing.value = false;
       }
@@ -116,7 +129,7 @@ export default defineComponent({
       const readyCount = store.readyEngineCount.value;
       const queueActive = store.missionQueue.value.runningCount + store.missionQueue.value.queuedCount;
       const curTab = store.activeTab.value as TabKey;
-      const curMeta = TAB_META[curTab] || { group: '工作台', label: 'WorthyHall' };
+      const curMeta = getTabMeta(curTab);
 
       const navItems: Array<{
         key: TabKey;
@@ -128,37 +141,37 @@ export default defineComponent({
       }> = [
         {
           key: 'mission',
-          label: '总控看板',
-          title: '总控看板（并发任务队列与自动验收）',
+          label: t('nav.mission'),
+          title: t('nav.mission.title'),
           icon: () => <Layers size={15} class="wh-side-item-icon" />,
           badge: queueActive > 0 ? `${store.missionQueue.value.runningCount}/${store.missionQueue.value.queuedCount}` : undefined,
           badgeTone: 'info',
         },
         {
           key: 'workflow',
-          label: '任务流程',
-          title: '任务流程（可视化多专家编排画布）',
+          label: t('nav.workflow'),
+          title: t('nav.workflow.title'),
           icon: () => <GitBranch size={15} class="wh-side-item-icon" />,
-          badge: actionCount > 0 ? `${actionCount} 待处理` : store.workflows.value.length > 0 ? String(store.workflows.value.length) : undefined,
+          badge: actionCount > 0 ? t('nav.pendingBadge', { count: actionCount }) : store.workflows.value.length > 0 ? String(store.workflows.value.length) : undefined,
           badgeTone: actionCount > 0 ? 'warn' : 'default',
         },
         {
           key: 'roles',
-          label: '百官名册',
-          title: '百官名册（角色署衙）',
+          label: t('nav.roles'),
+          title: t('nav.roles.title'),
           icon: () => <Users size={15} class="wh-side-item-icon" />,
           badge: String(store.specialists.value.length),
         },
         {
           key: 'interview',
-          label: '考功试才',
-          title: '考功试才（面试与同题 PK）',
+          label: t('nav.interview'),
+          title: t('nav.interview.title'),
           icon: () => <ClipboardCheck size={15} class="wh-side-item-icon" />,
         },
         {
           key: 'learning',
-          label: '史馆实录',
-          title: '史馆实录（自主进化与硬门禁）',
+          label: t('nav.learning'),
+          title: t('nav.learning.title'),
           icon: () => <Sparkles size={15} class="wh-side-item-icon" />,
           badge: evolutionBadge > 0 ? String(evolutionBadge) : undefined,
           badgeTone: 'warn',
@@ -166,14 +179,14 @@ export default defineComponent({
       ];
 
       return (
-        <ConfigProvider locale={zhCN} theme={ANT_THEME}>
+        <ConfigProvider locale={antLocale.value} theme={ANT_THEME}>
           <div class="wh-shell is-sidebar">
-            <aside class="wh-sidebar" aria-label="主侧边栏导航">
+            <aside class="wh-sidebar" aria-label={t('nav.sidebarAria')}>
               <div class="wh-side-top">
                 <button
                   type="button"
                   class="wh-brand-btn"
-                  title="WorthyHall 集贤"
+                  title={t('app.brandTitle')}
                   onClick={() => selectTab('workflow')}
                 >
                   <BrandLogo size={22} />
@@ -181,8 +194,8 @@ export default defineComponent({
                 </button>
               </div>
 
-              <nav class="wh-side-scroll" aria-label="主功能导航">
-                <div class="wh-side-group">工作台</div>
+              <nav class="wh-side-scroll" aria-label={t('nav.mainAria')}>
+                <div class="wh-side-group">{t('nav.group.workspace')}</div>
                 {navItems.map((item) => (
                   <button
                     key={item.key}
@@ -205,15 +218,15 @@ export default defineComponent({
                   </button>
                 ))}
 
-                <div class="wh-side-group">引擎与系统</div>
+                <div class="wh-side-group">{t('nav.group.system')}</div>
                 <button
                   type="button"
                   class={`wh-side-item ${curTab === 'agents' ? 'is-active' : ''}`}
-                  title="本地探索、API + Key 与自定义 CLI 接入"
+                  title={t('nav.agents.title')}
                   onClick={() => selectTab('agents')}
                 >
                   <Plug size={15} class="wh-side-item-icon" />
-                  <span class="wh-side-item-label">Agent 接入</span>
+                  <span class="wh-side-item-label">{t('nav.agents')}</span>
                   <span class={`wh-side-count ${readyCount > 0 ? '' : 'is-warn'}`}>{readyCount}</span>
                 </button>
               </nav>
@@ -222,12 +235,14 @@ export default defineComponent({
                 <button
                   type="button"
                   class={`wh-side-gw ${readyCount > 0 ? '' : 'is-off'}`}
-                  title={`主 Agent：${primaryEngineLabel.value}（点击前往 Agent 接入）`}
+                  title={t('footer.primaryEngineTitle', { name: primaryEngineLabel.value })}
                   onClick={() => selectTab('agents')}
                 >
                   <span class="wh-side-gw-dot" />
                   <span class="wh-side-gw-text">
-                    {readyCount > 0 ? `${primaryEngineLabel.value} · ${readyCount} 就绪` : '未接入可用引擎'}
+                    {readyCount > 0
+                      ? t('footer.readyCount', { name: primaryEngineLabel.value, count: readyCount })
+                      : t('footer.noReadyEngine')}
                   </span>
                 </button>
               </div>
@@ -236,7 +251,7 @@ export default defineComponent({
                 class="wh-side-edge"
                 role="separator"
                 aria-orientation="vertical"
-                title="拖拽调整侧边栏宽度"
+                title={t('nav.resizeTitle')}
                 onPointerdown={startSidebarResize}
               />
             </aside>
@@ -244,7 +259,7 @@ export default defineComponent({
             <div class="wh-main-col">
               <header class="wh-header">
                 <div class="wh-header-left">
-                  <div class="wh-crumb" aria-label="当前位置">
+                  <div class="wh-crumb" aria-label={t('nav.breadcrumbAria')}>
                     <span class="wh-crumb-parent">{curMeta.group}</span>
                     <i class="wh-crumb-sep">/</i>
                     <span class="wh-crumb-cur">{curMeta.label}</span>
@@ -255,16 +270,25 @@ export default defineComponent({
                   <button
                     type="button"
                     class="wh-pill-btn"
-                    title="随时滑出宽屏抽屉，直接向单个角色传召问策"
+                    title={t('header.consult.title')}
                     onClick={() => store.openConsultDrawer()}
                   >
                     <MessageSquare size={13} />
-                    <span>传召问策</span>
+                    <span>{t('header.consult')}</span>
                   </button>
                   <button
                     type="button"
                     class="wh-icon-btn"
-                    title="刷新本机引擎与本地探索"
+                    title={t('settings.title')}
+                    aria-label={t('settings.title')}
+                    onClick={() => { settingsOpen.value = true; }}
+                  >
+                    <Settings size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    class="wh-icon-btn"
+                    title={t('header.refresh.title')}
                     onClick={handleQuickRefresh}
                   >
                     <RefreshCw size={14} style={refreshing.value ? 'animation: spin 0.8s linear infinite;' : ''} />
@@ -286,6 +310,27 @@ export default defineComponent({
             <ScheduleDrawer />
             <EngineDeviceDrawer />
             <CorrectionRefineBar />
+            <Modal
+              open={settingsOpen.value}
+              title={t('settings.title')}
+              footer={null}
+              width={400}
+              onCancel={() => { settingsOpen.value = false; }}
+            >
+              <div class="wh-language-setting">
+                <label for="app-language">{t('settings.language')}</label>
+                <select
+                  id="app-language"
+                  class="select"
+                  value={languagePreference.value}
+                  onChange={(event) => setLocale((event.target as HTMLSelectElement).value as LanguagePreference)}
+                >
+                  <option value="system">{t('settings.systemLanguage')}</option>
+                  <option value="zh-CN" lang="zh-CN">简体中文</option>
+                  <option value="en-US" lang="en-US">English</option>
+                </select>
+              </div>
+            </Modal>
 
             {store.toastMessage.value && (
               <div class="wh-toast-pill" role="status">

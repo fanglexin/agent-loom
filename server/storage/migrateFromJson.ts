@@ -8,47 +8,63 @@ import type {
   WorkflowRunRecord,
 } from '../../shared/types.js';
 import type { ArchiveVault } from './archiveVault.js';
+import {
+  CHIEF_INTERVIEWER_SYSTEM_PROMPT,
+  isLegacyChiefInterviewerPrompt,
+} from './builtinPrompts.js';
 import type { IGuildRepository } from './repository.js';
 
 /**
  * Editable default human-friendly Chinese persona names & specialty tags
  * applied only when migrating legacy specialists that lack `personaName`.
  */
+const LEGACY_ANCIENT_PERSONA_NAMES: Record<string, string> = {
+  'chief-interviewer': '严衡 · 吏部考功郎',
+  researcher: '林砚 · 翰林待诏',
+  architect: '沈策 · 中书舍人',
+  'codex-redteam': '陆锋 · 门下给事中',
+  'domain-security': '程默 · 兵部司马',
+  'ui-craft': '苏白 · 将作少监',
+  'qa-craft-auditor': '周检 · 监察御史',
+  'ocr-auditor': '季审 · 殿中侍御史',
+  reflector: '顾思 · 史馆修撰',
+};
+
 const DEFAULT_PERSONA_DECORATIONS: Record<string, { personaName: string; specialtyTags: string[] }> = {
   'chief-interviewer': {
-    personaName: '严衡 · 吏部考功郎',
+    personaName: '首席面试官',
     specialtyTags: ['大厂 P7/P8 陷阱题', '毒舌客观初评', '只建议不越权'],
   },
   researcher: {
-    personaName: '林砚 · 翰林待诏',
+    personaName: '行业研究员',
     specialtyTags: ['百万级大厂标杆', '竞品深度对比', '架构取舍'],
   },
   architect: {
-    personaName: '沈策 · 中书舍人',
+    personaName: '系统架构师',
     specialtyTags: ['规格与契约建模', '状态机边界', '解耦分层'],
   },
   'codex-redteam': {
-    personaName: '陆锋 · 门下给事中',
-    specialtyTags: ['只读封驳挑刺', '并发与越权审计', '边界击穿'],
+    personaName: '代码审查官',
+    specialtyTags: ['只读严格审查', '并发与越权审计', '边界击穿'],
   },
   'domain-security': {
-    personaName: '程默 · 兵部司马',
+    personaName: '后端与安全工程师',
     specialtyTags: ['领域逻辑实现', '数据一致性', '零漏洞防线'],
   },
   'ui-craft': {
-    personaName: '苏白 · 将作少监',
+    personaName: 'UI/UX 设计师',
     specialtyTags: ['Emil 动效美学', '信息层级', '极值状态打磨'],
   },
   'qa-craft-auditor': {
-    personaName: '周检 · 监察御史',
+    personaName: '质量验收工程师',
     specialtyTags: ['真实浏览器实测', '200 分体验验收', 'L3 硬门禁扫描'],
   },
   'ocr-auditor': {
-    personaName: '季审 · 殿中侍御史',
+    personaName: 'Diff 审计工程师',
     specialtyTags: ['Diff 回归审计', '异构模型复核', '降级容错'],
   },
   reflector: {
-    personaName: '顾思 · 史馆修撰',
+    personaName: '经验沉淀工程师',
     specialtyTags: ['复发模式提炼', '三门槛经验沉淀', '硬门禁晋升'],
   },
 };
@@ -82,6 +98,22 @@ export function migrateLegacyJsonIfNeeded(
   vault: ArchiveVault,
 ): MigrationReport {
   if (repo.hasMigration('legacy_json_v1')) {
+    if (!repo.hasMigration('modernize_persona_names_v1')) {
+      for (const [spId, oldAncientName] of Object.entries(LEGACY_ANCIENT_PERSONA_NAMES)) {
+        const sp = repo.getSpecialist(spId);
+        const deco = DEFAULT_PERSONA_DECORATIONS[spId];
+        if (sp && deco && sp.personaName === oldAncientName) {
+          const nextTags = (sp.specialtyTags || []).map((t) =>
+            t === '只读封驳挑刺' ? '只读严格审查' : t,
+          );
+          repo.updateSpecialist(spId, {
+            personaName: deco.personaName,
+            specialtyTags: nextTags,
+          });
+        }
+      }
+      repo.recordMigration('modernize_persona_names_v1');
+    }
     return {
       skipped: true,
       specialistsImported: 0,
@@ -123,6 +155,10 @@ export function migrateLegacyJsonIfNeeded(
     const deco = DEFAULT_PERSONA_DECORATIONS[rawSp.id];
     const enriched: SpecialistProfile = {
       ...rawSp,
+      systemPrompt:
+        rawSp.id === 'chief-interviewer' && isLegacyChiefInterviewerPrompt(rawSp.systemPrompt)
+          ? CHIEF_INTERVIEWER_SYSTEM_PROMPT
+          : rawSp.systemPrompt,
       personaName: rawSp.personaName || deco?.personaName || rawSp.name,
       specialtyTags:
         rawSp.specialtyTags && rawSp.specialtyTags.length > 0
@@ -166,6 +202,7 @@ export function migrateLegacyJsonIfNeeded(
   }
 
   repo.recordMigration('legacy_json_v1');
+  repo.recordMigration('modernize_persona_names_v1');
 
   return {
     skipped: false,

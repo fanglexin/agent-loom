@@ -7,6 +7,7 @@ import { QuickManualRoleModal } from '../components/role/QuickManualRoleModal';
 import { RoleDetailDrawer } from '../components/role/RoleDetailDrawer';
 import { RoleEditorModal } from '../components/role/RoleEditorModal';
 import { useGuildStore } from '../composables/useGuildStore';
+import { t, tx } from '../i18n';
 import { confirmAction } from '../utils/confirm';
 
 export const RoleLibraryView = defineComponent({
@@ -75,9 +76,13 @@ export const RoleLibraryView = defineComponent({
     async function handleQuickCreated(created: SpecialistProfile) {
       quickModalOpen.value = false;
       await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+      const name = created.personaName || created.name;
       if (created.hireStatus === 'hired') {
         store.showToast(
-          `✅ 已跳过面试，直接创建并录用「${created.personaName || created.name}」（引擎：${created.engine}）`,
+          tx(
+            `✅ 已跳过面试，直接创建并录用「${name}」（引擎：${created.engine}）`,
+            `✅ Created and hired "${name}" directly (Engine: ${created.engine})`,
+          ),
           4200,
         );
         return;
@@ -86,7 +91,10 @@ export const RoleLibraryView = defineComponent({
       editingRole.value = created;
       editorModalOpen.value = true;
       store.showToast(
-        `✅ 已创建「${created.personaName || created.name}」（待面试），可选择挂载引擎后去面试，或直接录用上岗`,
+        tx(
+          `✅ 已创建「${name}」（待面试），可选择挂载引擎后去面试，或直接录用上岗`,
+          `✅ Created "${name}" (Candidate). Bind an engine to interview, or hire directly`,
+        ),
         4500,
       );
     }
@@ -96,11 +104,20 @@ export const RoleLibraryView = defineComponent({
         const res = await specialistsApi.directHire(sp.id);
         await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
         const hired = res.specialist || sp;
+        const name = hired.personaName || hired.name;
         store.showToast(
-          `✅ 已跳过面试，直接录用「${hired.personaName || hired.name}」正式上岗（引擎：${hired.engine}）`,
+          tx(
+            `✅ 已跳过面试，直接录用「${name}」正式上岗（引擎：${hired.engine}）`,
+            `✅ Hired "${name}" directly (Engine: ${hired.engine})`,
+          ),
         );
       } catch (err) {
-        store.showToast(`直接录用失败：${(err as Error).message}`);
+        store.showToast(
+          tx(
+            `直接录用失败：${(err as Error).message}`,
+            `Direct hire failed: ${(err as Error).message}`,
+          ),
+        );
       }
     }
 
@@ -109,31 +126,46 @@ export const RoleLibraryView = defineComponent({
       try {
         if (editingRole.value) {
           await specialistsApi.update(editingRole.value.id, payload);
+          const name = payload.personaName || payload.name;
           store.showToast(
             payload.hireStatus === 'hired' && editingRole.value.hireStatus !== 'hired'
-              ? `✅ 已保存并跳过面试直接录用「${payload.personaName || payload.name}」`
-              : `已更新专家档案「${payload.personaName || payload.name}」`,
+              ? tx(
+                  `✅ 已保存并跳过面试直接录用「${name}」`,
+                  `✅ Saved and hired "${name}" directly`,
+                )
+              : tx(`已更新专家档案「${name}」`, `Updated role profile "${name}"`),
           );
         } else {
           const created = await specialistsApi.create(payload);
           await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
+          const name = created.personaName || created.name;
           if (created.hireStatus === 'hired') {
             editorModalOpen.value = false;
             store.showToast(
-              `✅ 已跳过面试，直接创建并录用「${created.personaName || created.name}」正式上岗`,
+              tx(
+                `✅ 已跳过面试，直接创建并录用「${name}」正式上岗`,
+                `✅ Created and hired "${name}" directly`,
+              ),
             );
             saving.value = false;
             return;
           }
           editingRole.value = created;
-          store.showToast(`已创建「${created.personaName || created.name}」，可继续选择挂载引擎、面试或直接录用`);
+          store.showToast(
+            tx(
+              `已创建「${name}」，可继续选择挂载引擎、面试或直接录用`,
+              `Created "${name}". You can now bind an engine, interview, or hire directly`,
+            ),
+          );
           saving.value = false;
           return;
         }
         editorModalOpen.value = false;
         await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
       } catch (err) {
-        store.showToast(`保存失败：${(err as Error).message}`);
+        store.showToast(
+          tx(`保存失败：${(err as Error).message}`, `Save failed: ${(err as Error).message}`),
+        );
       } finally {
         saving.value = false;
       }
@@ -143,26 +175,44 @@ export const RoleLibraryView = defineComponent({
       const candidates = store.availableAiEngines.value;
       const alt = candidates.find((e) => e.engine !== sp.engine);
       const altEngine: EngineType = alt?.engine || 'primary';
-      const defaultPersona = `${sp.personaName || sp.name} (${alt ? `${alt.displayName} 变体` : '变体'})`;
+      const defaultPersona = `${sp.personaName || sp.name} (${
+        alt
+          ? tx(`${alt.displayName} 变体`, `${alt.displayName} Variant`)
+          : tx('变体', 'Variant')
+      })`;
       try {
         const cloned = await specialistsApi.clone(sp.id, {
           engine: altEngine,
           personaName: defaultPersona,
         });
         await Promise.all([store.refreshSpecialists(), store.refreshStorage()]);
-        store.showToast(`已克隆同岗位变体「${cloned.personaName}」（${store.formatEngineLabel(cloned.engine)}）`);
+        store.showToast(
+          tx(
+            `已克隆同岗位变体「${cloned.personaName}」（${store.formatEngineLabel(cloned.engine)}）`,
+            `Cloned role variant "${cloned.personaName}" (${store.formatEngineLabel(cloned.engine)})`,
+          ),
+        );
       } catch (err) {
-        store.showToast(`克隆失败：${(err as Error).message}`);
+        store.showToast(
+          tx(`克隆失败：${(err as Error).message}`, `Clone failed: ${(err as Error).message}`),
+        );
       }
     }
 
     async function handleDelete(sp: SpecialistProfile) {
+      const name = sp.personaName || sp.name;
       const ok = await confirmAction({
-        title: `确认删除专家角色「${sp.personaName || sp.name}」吗？`,
+        title: tx(`确认删除专家角色「${name}」吗？`, `Delete role "${name}"?`),
         content: sp.isMetaInterviewer
-          ? '该角色为主考官，删除后面试出题与初评将由系统内置模板兜底，仍可随时新建角色；同时会清理编排图中引用该角色的孤立节点。'
-          : '不会影响本地设备引擎配置；将自动清理编排图中引用该角色的孤立节点。',
-        okText: '确认删除',
+          ? tx(
+              '该角色为主考官，删除后面试出题与初评将由系统内置模板兜底，仍可随时新建角色；同时会清理编排图中引用该角色的孤立节点。',
+              'This role is the Lead Interviewer. After deletion, interviews will fall back to built-in templates, and orphaned workflow nodes referencing this role will be removed.',
+            )
+          : tx(
+              '不会影响本地设备引擎配置；将自动清理编排图中引用该角色的孤立节点。',
+              'Local engine settings will not be affected. Orphaned workflow nodes referencing this role will be removed automatically.',
+            ),
+        okText: t('common.dangerConfirm'),
       });
       if (!ok) return;
       try {
@@ -172,73 +222,91 @@ export const RoleLibraryView = defineComponent({
         }
         await Promise.all([store.refreshSpecialists(), store.refreshWorkflows(), store.refreshStorage()]);
         store.showToast(
-          `已移除专家「${sp.personaName || sp.name}」${res.removedNodes ? `（同步清理 ${res.removedNodes} 个画布节点）` : ''}`,
+          tx(
+            `已移除专家「${name}」${res.removedNodes ? `（同步清理 ${res.removedNodes} 个画布节点）` : ''}`,
+            `Removed role "${name}"${res.removedNodes ? ` (cleaned up ${res.removedNodes} workflow node(s))` : ''}`,
+          ),
         );
       } catch (err) {
-        store.showToast(`删除失败：${(err as Error).message}`);
+        store.showToast(
+          tx(`删除失败：${(err as Error).message}`, `Delete failed: ${(err as Error).message}`),
+        );
       }
     }
 
-    return () => (
-      <div class="role-library-page">
-        <div class="page-header-bar">
-          <div>
-            <h2 class="page-h2">百官名册（角色署衙）</h2>
-            <p class="page-sub">
-              由主 Agent（{store.primaryEngine.value?.displayName || '未配置'}）驱动一句话快速建角；所有角色默认「跟随主 Agent」，也可独立挂载任意引擎，支持一键上岗与面试考核
-            </p>
+    return () => {
+      const primaryDisplay = store.primaryEngine.value?.displayName || tx('未配置', 'Not configured');
+      return (
+        <div class="role-library-page">
+          <div class="page-header-bar">
+            <div>
+              <h2 class="page-h2">{t('nav.roles')}</h2>
+              <p class="page-sub">
+                {tx(
+                  `由主 Agent（${primaryDisplay}）驱动一句话快速建角；所有角色默认「跟随主 Agent」，也可独立挂载任意引擎，支持一键上岗与面试考核`,
+                  `Draft roles in one sentence with Primary Agent (${primaryDisplay}). Roles follow Primary Agent by default or bind any engine independently, supporting direct hire and interviews.`,
+                )}
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="wh-pill-btn" onClick={() => (store.engineDrawerOpen.value = true)}>
+                {tx('⚙ 引擎配置', '⚙ Engines')}
+              </button>
+              <button class="wh-pill-btn" onClick={openQuickCreate}>
+                {tx('✨ Agent 一句话生成', '✨ AI Quick Generate')}
+              </button>
+              <button
+                class="wh-pill-btn is-primary"
+                onClick={() => (manualQuickModalOpen.value = true)}
+              >
+                {tx('+ 手动快速新建', '+ Quick Manual Create')}
+              </button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="wh-pill-btn" onClick={() => (store.engineDrawerOpen.value = true)}>
-              ⚙ 引擎配置
-            </button>
-            <button class="wh-pill-btn" onClick={openQuickCreate}>
-              ✨ Agent 一句话生成
-            </button>
-            <button
-              class="wh-pill-btn is-primary"
-              onClick={() => (manualQuickModalOpen.value = true)}
-            >
-              + 手动快速新建
-            </button>
-          </div>
-        </div>
 
-        <div class="filter-bar">
-          <input
-            class="input"
-            style="max-width:300px;"
-            value={search.value}
-            placeholder="搜索花名、岗位、侧重点标签或绑定 Skill…"
-            onInput={(e) => (search.value = (e.target as HTMLInputElement).value)}
-          />
-          <select
-            class="select"
-            style="width:180px;"
-            value={engineFilter.value}
-            onChange={(e) => (engineFilter.value = (e.target as HTMLSelectElement).value as any)}
-          >
-            <option value="all">全部挂载引擎</option>
-            <option value="primary">★ 跟随主 Agent</option>
-            {(store.toolchain.value?.engines || []).map((eng) => (
-              <option key={eng.engine} value={eng.engine}>
-                {eng.displayName}
-              </option>
-            ))}
-          </select>
-          <select
-            class="select"
-            style="width:150px;"
-            value={statusFilter.value}
-            onChange={(e) => (statusFilter.value = (e.target as HTMLSelectElement).value as any)}
-          >
-            <option value="all">全部上岗状态</option>
-            <option value="hired">已正式上岗</option>
-            <option value="probation">试用期观察</option>
-            <option value="candidate">待面试考核</option>
-          </select>
-          <span class="pill pill-soft tabular">共 {filteredSpecialists.value.length} 位专家</span>
-        </div>
+          <div class="filter-bar">
+            <input
+              class="input"
+              style="max-width:300px;"
+              value={search.value}
+              placeholder={tx(
+                '搜索角色名称、岗位、侧重点标签或绑定 Skill…',
+                'Search role name, title, tags, or bound skills…',
+              )}
+              onInput={(e) => (search.value = (e.target as HTMLInputElement).value)}
+            />
+            <select
+              class="select"
+              style="width:180px;"
+              value={engineFilter.value}
+              onChange={(e) => (engineFilter.value = (e.target as HTMLSelectElement).value as any)}
+            >
+              <option value="all">{tx('全部挂载引擎', 'All Engines')}</option>
+              <option value="primary">★ {t('common.followPrimary')}</option>
+              {(store.toolchain.value?.engines || []).map((eng) => (
+                <option key={eng.engine} value={eng.engine}>
+                  {eng.displayName}
+                </option>
+              ))}
+            </select>
+            <select
+              class="select"
+              style="width:150px;"
+              value={statusFilter.value}
+              onChange={(e) => (statusFilter.value = (e.target as HTMLSelectElement).value as any)}
+            >
+              <option value="all">{tx('全部上岗状态', 'All Statuses')}</option>
+              <option value="hired">{tx('已正式上岗', 'Hired')}</option>
+              <option value="probation">{tx('试用期观察', 'Probation')}</option>
+              <option value="candidate">{tx('待面试考核', 'Candidate')}</option>
+            </select>
+            <span class="pill pill-soft tabular">
+              {tx(
+                `共 ${filteredSpecialists.value.length} 位专家`,
+                `${filteredSpecialists.value.length} role(s)`,
+              )}
+            </span>
+          </div>
 
         <div class="persona-grid">
           {filteredSpecialists.value.map((sp) => (
@@ -300,6 +368,7 @@ export const RoleLibraryView = defineComponent({
           onSubmit={handleSave}
         />
       </div>
-    );
+      );
+    };
   },
 });

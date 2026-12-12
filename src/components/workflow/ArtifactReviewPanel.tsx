@@ -1,3 +1,4 @@
+import { tx } from '../../i18n';
 import { Button, Input, Popconfirm, Select } from 'ant-design-vue';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { getEngineModelOptions } from '../../../shared/modelPresets';
@@ -19,18 +20,18 @@ import { MarkdownView } from '../common/MarkdownView';
 import { ResourceRequestCard } from '../common/ResourceRequestCard';
 import { ArtifactFullscreenModal } from './ArtifactFullscreenModal';
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: '待执行',
-  running: '执行中',
-  awaiting_input: '待补资源',
-  awaiting_approval: '待审校把关',
-  rejected_by_peer: '被打回返工',
-  passed: '已通过',
-  failed: '失败',
-  degraded: '降级',
-  skipped: '跳过',
-  aborted: '已中止',
-};
+const statusLabels = computed<Record<string, string>>(() => ({
+  pending: tx('待执行', 'Pending'),
+  running: tx('执行中', 'Running'),
+  awaiting_input: tx('待补资源', 'Needs resources'),
+  awaiting_approval: tx('待审校把关', 'Awaiting approval'),
+  rejected_by_peer: tx('被打回返工', 'Returned for revision'),
+  passed: tx('已通过', 'Passed'),
+  failed: tx('失败', 'Failed'),
+  degraded: tx('降级', 'Degraded'),
+  skipped: tx('跳过', 'Skipped'),
+  aborted: tx('已中止', 'Aborted'),
+}));
 
 function formatRunTime(iso?: string): string {
   if (!iso) return '-';
@@ -86,9 +87,9 @@ export const ArtifactReviewPanel = defineComponent({
       try {
         await specialistsApi.update(sp.id, { model: clean });
         await store.refreshSpecialists();
-        store.showToast(`已将角色「${sp.personaName || sp.name}」模型切换为 ${clean}`);
+        store.showToast(tx(`已将角色「${sp.personaName || sp.name}」模型切换为 ${clean}`, `Changed the model for “${sp.personaName || sp.name}” to ${clean}`));
       } catch (err) {
-        store.showToast(`切换角色模型失败：${(err as Error).message}`);
+        store.showToast(tx(`切换角色模型失败：${(err as Error).message}`, `Could not change the role model: ${(err as Error).message}`));
       } finally {
         switchingRoleModel.value = false;
       }
@@ -198,7 +199,7 @@ export const ArtifactReviewPanel = defineComponent({
           source: props.node.id,
           target: targetId,
           kind: 'loop_on_fail',
-          label: '↩ 打回返工',
+          label: tx('↩ 打回返工', '↩ Return for revision'),
         });
       }
       emit('save-workflow');
@@ -356,7 +357,7 @@ export const ArtifactReviewPanel = defineComponent({
     async function aiDistillSummary() {
       const targetRunId = activeRunId.value;
       if (!targetRunId || !editNote.value.trim()) {
-        store.showToast('请先填写 1–2 句调优批注，再让 AI 帮你整理定稿与交接包');
+        store.showToast(tx('请先填写 1–2 句调优批注，再让 AI 帮你整理定稿与交接包', 'Add a short review note before asking AI to revise the deliverable and handoff'));
         return;
       }
       busy.value = 'ai-refine';
@@ -378,12 +379,12 @@ export const ArtifactReviewPanel = defineComponent({
         lastAiRefineDurationMs.value = dur;
         editContent.value = res.finalContent;
         editHandoff.value = res.finalHandoff;
-        store.showToast(`✨ AI 整理完成（耗时 ${(dur / 1000).toFixed(1)}s），审阅无误即可保存或放行`);
+        store.showToast(tx(`✨ AI 整理完成（耗时 ${(dur / 1000).toFixed(1)}s），审阅无误即可保存或放行`, `✨ AI finished in ${(dur / 1000).toFixed(1)}s. Review the changes before saving or approving.`));
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
-          store.showToast('已取消 AI 整理');
+          store.showToast(tx('已取消 AI 整理', 'AI revision canceled'));
         } else {
-          store.showToast(`AI 整理失败：${(err as Error).message}`);
+          store.showToast(tx(`AI 整理失败：${(err as Error).message}`, `AI revision failed: ${(err as Error).message}`));
         }
       } finally {
         if (aiRefineTimer) clearInterval(aiRefineTimer);
@@ -401,7 +402,7 @@ export const ArtifactReviewPanel = defineComponent({
         await workflowsApi.saveRefinedArtifact(targetRunId, props.node.id, {
           finalContent: editContent.value,
           finalHandoff: editHandoff.value,
-          humanEditNote: editNote.value.trim() || '人工调优定稿',
+          humanEditNote: editNote.value.trim() || tx('人工调优定稿', 'Manually revised deliverable'),
         });
         fullContent.value = editContent.value;
         fullHandoff.value = editHandoff.value;
@@ -409,9 +410,9 @@ export const ArtifactReviewPanel = defineComponent({
         await store.refreshRuns();
         await store.refreshArtifactCounts();
         await loadNodeHistory();
-        store.showToast('💾 已保存人工调优定稿（AI 原版已自动留档备份）');
+        store.showToast(tx('💾 已保存人工调优定稿（AI 原版已自动留档备份）', '💾 Revision saved. The original AI output was archived.'));
       } catch (err) {
-        store.showToast(`保存失败：${(err as Error).message}`);
+        store.showToast(tx(`保存失败：${(err as Error).message}`, `Save failed: ${(err as Error).message}`));
       } finally {
         busy.value = '';
       }
@@ -420,7 +421,7 @@ export const ArtifactReviewPanel = defineComponent({
     async function submitCheckpoint(action: 'approve' | 'revise' | 'abort') {
       if (!props.run) return;
       if (action === 'revise' && approvalFeedback.value.trim().length < 2) {
-        store.showToast('打回重做时请写明修改意见');
+        store.showToast(tx('打回重做时请写明修改意见', 'Add feedback before returning this for revision'));
         return;
       }
       busy.value = action;
@@ -442,15 +443,15 @@ export const ArtifactReviewPanel = defineComponent({
         rejectTargetNodeId.value = '';
         store.showToast(
           action === 'approve'
-            ? '✅ 已放行定稿，流转至下一位专家'
+            ? tx('✅ 已放行定稿，流转至下一位专家', '✅ Approved and sent to the next expert')
             : action === 'revise'
               ? chosenTarget
-                ? `🔄 已打回至「${chosenTarget}」并按链路自动重跑`
-                : '🔄 已带意见打回当前专家重做'
-              : '⏹ 已终止当前运行',
+                ? tx(`🔄 已打回至「${chosenTarget}」并按链路自动重跑`, `🔄 Returned to “${chosenTarget}” and restarted the downstream steps`)
+                : tx('🔄 已带意见打回当前专家重做', '🔄 Returned to the current expert with feedback')
+              : tx('⏹ 已终止当前运行', '⏹ Run stopped'),
         );
       } catch (err) {
-        store.showToast(`提交失败：${(err as Error).message}`);
+        store.showToast(tx(`提交失败：${(err as Error).message}`, `Submission failed: ${(err as Error).message}`));
       } finally {
         busy.value = '';
       }
@@ -471,9 +472,9 @@ export const ArtifactReviewPanel = defineComponent({
           useDefaultAssumptions: payload.useDefaultAssumptions,
           feedback: payload.note,
         });
-        store.showToast('📦 已提交资源，专家继续产出最终结果');
+        store.showToast(tx('📦 已提交资源，专家继续产出最终结果', '📦 Resources submitted. The expert will continue.'));
       } catch (err) {
-        store.showToast(`提交失败：${(err as Error).message}`);
+        store.showToast(tx(`提交失败：${(err as Error).message}`, `Submission failed: ${(err as Error).message}`));
       } finally {
         busy.value = '';
       }
@@ -481,7 +482,7 @@ export const ArtifactReviewPanel = defineComponent({
 
     async function submitQuickCorrection() {
       if (quickFeedback.value.trim().length < 4) {
-        store.showToast('请输入至少 4 个字符的具体纠错说明');
+        store.showToast(tx('请输入至少 4 个字符的具体纠错说明', 'Enter at least 4 characters of specific feedback'));
         return;
       }
       try {
@@ -495,7 +496,7 @@ export const ArtifactReviewPanel = defineComponent({
         quickFeedback.value = '';
         await store.refreshMemory();
       } catch (err) {
-        store.showToast(`提交失败：${(err as Error).message}`);
+        store.showToast(tx(`提交失败：${(err as Error).message}`, `Submission failed: ${(err as Error).message}`));
       }
     }
 
@@ -503,7 +504,7 @@ export const ArtifactReviewPanel = defineComponent({
       const text = contentTab.value === 'handoff' ? fullHandoff.value : fullContent.value;
       if (!text) return;
       void navigator.clipboard?.writeText(text);
-      store.showToast('已复制 Markdown 到剪贴板');
+      store.showToast(tx('已复制 Markdown 到剪贴板', 'Markdown copied to clipboard'));
     }
 
     return () => {
@@ -523,7 +524,7 @@ export const ArtifactReviewPanel = defineComponent({
           <div class="arp-header">
             <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
               <div class="persona-avatar sm" style={{ background: sp?.color || '#334155' }}>
-                {(sp?.personaName || sp?.name || '专').slice(0, 1)}
+                {(sp?.personaName || sp?.name || tx('专', 'E')).slice(0, 1)}
               </div>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -546,7 +547,7 @@ export const ArtifactReviewPanel = defineComponent({
                   )}
                   {rn && (
                     <span class={`pill ${rn.status === 'passed' ? 'pill-hired' : rn.status === 'failed' ? 'pill-rejected' : rn.status === 'awaiting_approval' || rn.status === 'awaiting_input' ? 'pill-checkpoint' : 'pill-soft'} tabular`}>
-                      {STATUS_LABEL[rn.status] || rn.status}
+                      {statusLabels.value[rn.status] || rn.status}
                       {isRunning && rn.startedAt
                         ? ` · ${Math.max(0, Math.floor((nowTick.value - Date.parse(rn.startedAt)) / 1000))}s`
                         : rn.durationMs
@@ -554,12 +555,12 @@ export const ArtifactReviewPanel = defineComponent({
                           : ''}
                     </span>
                   )}
-                  {rn?.humanEdited && <span class="pill pill-hard">✎ 已人工调优</span>}
+                  {rn?.humanEdited && <span class="pill pill-hard">{tx('✎ 已人工调优', '✎ Manually revised')}</span>}
                 </div>
                 {(rn?.resolvedWorkingDir || (node.workingDirMode === 'custom' && node.workingDir) || sp?.defaultWorkingDir) && (
                   <div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                     📁 {rn?.resolvedWorkingDir || (node.workingDirMode === 'custom' ? node.workingDir : sp?.defaultWorkingDir)}
-                    {node.workingDirMode === 'custom' ? '（节点自定义）' : '（继承上级/默认）'}
+                    {node.workingDirMode === 'custom' ? tx('（节点自定义）', '(Custom node directory)') : tx('（继承上级/默认）', '(Inherited or default)')}
                   </div>
                 )}
               </div>
@@ -569,36 +570,36 @@ export const ArtifactReviewPanel = defineComponent({
               <Button
                 size="small"
                 type={node.requireApproval ? 'primary' : 'default'}
-                title="切换是否为关键把关节点"
+                title={tx('切换是否为关键把关节点', 'Toggle required approval for this node')}
                 onClick={() => {
                   node.requireApproval = !node.requireApproval;
                   emit('save-workflow');
                 }}
               >
-                ⚑ {node.requireApproval ? '已设把关' : '设把关'}
+                ⚑ {node.requireApproval ? tx('已设把关', 'Approval required') : tx('设把关', 'Require approval')}
               </Button>
               <Button
                 size="small"
                 type={settingsOpen.value ? 'primary' : 'default'}
                 onClick={() => (settingsOpen.value = !settingsOpen.value)}
               >
-                ⚙ 设置
+                {tx('⚙ 设置', '⚙ Settings')}
               </Button>
               <Button
                 size="small"
-                title="打开宽屏滑动抽屉单独向这位专家提问"
+                title={tx('打开宽屏滑动抽屉单独向这位专家提问', 'Open a separate conversation with this expert')}
                 onClick={() => store.openConsultDrawer(node.specialistId, props.run?.targetRepo)}
               >
-                💬 单聊
+                {tx('💬 单聊', '💬 Chat')}
               </Button>
               <Button
                 size="small"
                 type="primary"
                 ghost
-                title="大屏 Markdown 预览与回复纠偏"
+                title={tx('大屏 Markdown 预览与回复纠偏', 'Open the full-screen Markdown preview and reply')}
                 onClick={() => (fullscreenModalOpen.value = true)}
               >
-                ⤢ 大屏查看/回复
+                {tx('⤢ 大屏查看/回复', '⤢ Open / Reply')}
               </Button>
             </div>
           </div>
@@ -608,7 +609,7 @@ export const ArtifactReviewPanel = defineComponent({
             <div class="arp-settings-drawer">
               <div class="form-grid-2">
                 <label class="field-mini">
-                  <span>节点名称</span>
+                  <span>{tx('节点名称', 'Node name')}</span>
                   <input
                     class="input"
                     value={node.label}
@@ -616,7 +617,7 @@ export const ArtifactReviewPanel = defineComponent({
                   />
                 </label>
                 <label class="field-mini">
-                  <span>指派专家（换人自动继承本模块经验与产物）</span>
+                  <span>{tx('指派专家（换人自动继承本模块经验与产物）', 'Assigned expert (module lessons and artifacts carry over)')}</span>
                   <select
                     class="select"
                     value={node.specialistId}
@@ -629,13 +630,13 @@ export const ArtifactReviewPanel = defineComponent({
                       .filter((s) => !s.isMetaInterviewer)
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.personaName || s.name} ({s.engineConfigured === false ? '待配引擎' : s.engine})
+                          {s.personaName || s.name} ({s.engineConfigured === false ? tx('待配引擎', 'Engine required') : s.engine})
                         </option>
                       ))}
                   </select>
                 </label>
                 <label class="field-mini">
-                  <span>责任模块标识（moduleKey，换专家共享记忆）</span>
+                  <span>{tx('责任模块标识（moduleKey，换专家共享记忆）', 'Module key (preserves shared memory across experts)')}</span>
                   <input
                     class="input"
                     value={node.moduleKey || ''}
@@ -644,7 +645,7 @@ export const ArtifactReviewPanel = defineComponent({
                   />
                 </label>
                 <label class="field-mini">
-                  <span>互审打回最多自动返工轮次（防死循环）</span>
+                  <span>{tx('互审打回最多自动返工轮次（防死循环）', 'Maximum automatic review retries')}</span>
                   <input
                     class="input tabular"
                     type="number"
@@ -666,9 +667,9 @@ export const ArtifactReviewPanel = defineComponent({
                     onChange={(e) => (node.inheritModuleContext = (e.target as HTMLInputElement).checked)}
                   />
                   <span>
-                    继承本模块历史资产：当前模块已沉淀{' '}
-                    <strong>{moduleLessonCount.value} 条共享经验</strong> +{' '}
-                    <strong>{moduleArtifactCount.value} 份历史产物</strong>，对当前负责人透明开放
+                    {tx('继承本模块历史资产：当前模块已沉淀', 'Module history:')}{' '}
+                    <strong>{moduleLessonCount.value} {tx('条共享经验', ' shared lessons')}</strong> +{' '}
+                    <strong>{moduleArtifactCount.value} {tx('份历史产物', ' previous artifacts')}</strong>{tx('，对当前负责人透明开放', ', available to the assigned expert')}
                   </span>
                 </label>
               </div>
@@ -676,7 +677,7 @@ export const ArtifactReviewPanel = defineComponent({
               {/* Working Directory Config (Default: Inherit Upstream) */}
               <div class="contract-preview-card" style="padding:10px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-                  <span class="section-label" style="margin:0;">📁 节点工作目录</span>
+                  <span class="section-label" style="margin:0;">{tx('📁 节点工作目录', '📁 Node working directory')}</span>
                   <select
                     class="select"
                     style="width:230px;padding:3px 8px;font-size:11.5px;"
@@ -688,14 +689,14 @@ export const ArtifactReviewPanel = defineComponent({
                       emit('save-workflow');
                     }}
                   >
-                    <option value="inherit_upstream">默认继承（上级角色 → 运行目录 → 角色默认）</option>
-                    <option value="custom">自定义独立工作目录</option>
+                    <option value="inherit_upstream">{tx('默认继承（上级角色 → 运行目录 → 角色默认）', 'Inherit (upstream → run → role default)')}</option>
+                    <option value="custom">{tx('自定义独立工作目录', 'Use a custom directory')}</option>
                   </select>
                 </div>
                 {node.workingDirMode === 'custom' ? (
                   <DirectoryPicker
                     modelValue={node.workingDir || ''}
-                    placeholder="选择该节点专属工作目录（如 D:\repo\e2e）"
+                    placeholder={tx('选择该节点专属工作目录（如 D:\\repo\\e2e）', 'Choose a working directory (e.g. D:\\repo\\e2e)')}
                     compact
                     onUpdate:modelValue={(v) => {
                       node.workingDir = v;
@@ -704,8 +705,8 @@ export const ArtifactReviewPanel = defineComponent({
                   />
                 ) : (
                   <div style="font-size:11.5px;color:var(--text-secondary);">
-                    当前默认继承上游节点目录；若无上游则使用本次运行目录或角色默认目录
-                    {sp?.defaultWorkingDir ? `（角色默认：${sp.defaultWorkingDir}）` : ''}。
+                    {tx('当前默认继承上游节点目录；若无上游则使用本次运行目录或角色默认目录', 'Uses the upstream directory when available, then the run directory or role default.')}
+                    {sp?.defaultWorkingDir ? tx(`（角色默认：${sp.defaultWorkingDir}）`, ` (role default: ${sp.defaultWorkingDir})`) : ''}。
                   </div>
                 )}
               </div>
@@ -713,10 +714,10 @@ export const ArtifactReviewPanel = defineComponent({
               {/* Quick Edge / Connection Manager */}
               {otherNodes.value.length > 0 && (
                 <div class="contract-preview-card" style="padding:10px;display:flex;flex-direction:column;gap:8px;">
-                  <div class="section-label" style="margin:0;">🔗 快捷连线配置（点击即连/断开，无需手动拖线）</div>
+                  <div class="section-label" style="margin:0;">{tx('🔗 快捷连线配置（点击即连/断开，无需手动拖线）', '🔗 Quick connections (click to connect or disconnect)')}</div>
                   <div>
                     <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:4px;">
-                      完成后顺流交给（顺序实线 →）：
+                      {tx('完成后顺流交给（顺序实线 →）：', 'Send completed output to (solid arrow →):')}
                     </div>
                     <div style="display:flex;flex-wrap:wrap;gap:6px;">
                       {otherNodes.value.map((other) => {
@@ -738,7 +739,7 @@ export const ArtifactReviewPanel = defineComponent({
                   {ancestorNodes.value.length > 0 && (
                     <div>
                       <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:4px;">
-                        评审不通过可打回给（橙色虚线 ↩，支持跨级打回并自动重跑中间链路）：
+                        {tx('评审不通过可打回给（橙色虚线 ↩，支持跨级打回并自动重跑中间链路）：', 'Return failed reviews to (dashed arrow ↩, reruns intermediate nodes):')}
                       </div>
                       <div style="display:flex;flex-wrap:wrap;gap:6px;">
                         {ancestorNodes.value.map((anc) => {
@@ -750,7 +751,7 @@ export const ArtifactReviewPanel = defineComponent({
                               class={`btn btn-sm ${hasReject ? 'btn-warning' : ''}`}
                               onClick={() => toggleRejectEdge(anc.id)}
                             >
-                              {hasReject ? '↩ 已连 ' : '+ 打回 '}
+                              {hasReject ? tx('↩ 已连 ', '↩ Linked ') : tx('+ 打回 ', '+ Return to ')}
                               {anc.label}
                             </button>
                           );
@@ -763,13 +764,13 @@ export const ArtifactReviewPanel = defineComponent({
                             return (
                               <div key={edge.id} style="display:flex;align-items:center;gap:6px;">
                                 <span style="font-size:11px;color:#b45309;white-space:nowrap;">
-                                  ↩ 打回「{tNode?.label || edge.target}」条件：
+                                  {tx('↩ 打回「', '↩ Return to “')}{tNode?.label || edge.target}{tx('」条件：', '” when:')}
                                 </span>
                                 <input
                                   class="input"
                                   style="padding:3px 7px;font-size:11.5px;flex:1;"
                                   value={edge.condition || ''}
-                                  placeholder="如：架构/需求设计缺陷时打回此节点"
+                                  placeholder={tx('如：架构/需求设计缺陷时打回此节点', 'E.g. return here when the architecture needs revision')}
                                   onInput={(e) => (edge.condition = (e.target as HTMLInputElement).value)}
                                   onBlur={() => emit('save-workflow')}
                                 />
@@ -796,8 +797,11 @@ export const ArtifactReviewPanel = defineComponent({
                       }}
                     />
                     <span>
-                      ⚡ <strong>多路并行汇聚评估模式</strong>（当前接收 {incomingSequenceCount.value}{' '}
-                      路独立并行产物，自动注入对比评分与综合总结指令）
+                      ⚡ <strong>{tx('多路并行汇聚评估模式', 'Compare parallel outputs')}</strong>
+                      {tx(
+                        `（当前接收 ${incomingSequenceCount.value} 路独立并行产物，自动注入对比评分与综合总结指令）`,
+                        ` (compare and score ${incomingSequenceCount.value} independent outputs)`,
+                      )}
                     </span>
                   </label>
                 </div>
@@ -810,7 +814,7 @@ export const ArtifactReviewPanel = defineComponent({
                     checked={node.enabled}
                     onChange={(e) => (node.enabled = (e.target as HTMLInputElement).checked)}
                   />
-                  <span>启用节点</span>
+                  <span>{tx('启用节点', 'Enable node')}</span>
                 </label>
                 <label class="check-row">
                   <input
@@ -818,12 +822,12 @@ export const ArtifactReviewPanel = defineComponent({
                     checked={Boolean(node.optional)}
                     onChange={(e) => (node.optional = (e.target as HTMLInputElement).checked)}
                   />
-                  <span>允许降级不阻塞下游</span>
+                  <span>{tx('允许降级不阻塞下游', 'Allow degraded output to continue downstream')}</span>
                 </label>
               </div>
 
               <label class="field-mini">
-                <span>节点补充指令（可选）</span>
+                <span>{tx('节点补充指令（可选）', 'Additional node instructions (optional)')}</span>
                 <textarea
                   class="textarea"
                   rows={2}
@@ -835,21 +839,21 @@ export const ArtifactReviewPanel = defineComponent({
               <div style="display:flex;justify-content:space-between;gap:8px;">
                 <div style="display:flex;gap:6px;">
                   <Button size="small" type="primary" onClick={() => emit('save-workflow')}>
-                    保存节点设置
+                    {tx('保存节点设置', 'Save node settings')}
                   </Button>
                   <Button size="small" onClick={() => emit('rerun-from-node', node.id)}>
-                    ▶ 从此节点起执行
+                    {tx('▶ 从此节点起执行', '▶ Run from this node')}
                   </Button>
                 </div>
                 <Popconfirm
-                  title={`确认移除节点「${node.label}」及其关联连线吗？`}
-                  okText="确认移除"
-                  cancelText="取消"
+                  title={tx(`确认移除节点「${node.label}」及其关联连线吗？`, `Remove “${node.label}” and its connections?`)}
+                  okText={tx('确认移除', 'Remove')}
+                  cancelText={tx('取消', 'Cancel')}
                   okType="danger"
                   onConfirm={() => emit('remove-node', node.id)}
                 >
                   <Button size="small" danger>
-                    移除该节点
+                    {tx('移除该节点', 'Remove node')}
                   </Button>
                 </Popconfirm>
               </div>
@@ -863,19 +867,19 @@ export const ArtifactReviewPanel = defineComponent({
                 class={`arp-tab ${contentTab.value === 'deliverable' ? 'active' : ''}`}
                 onClick={() => (contentTab.value = 'deliverable')}
               >
-                📄 最终产物
+                {tx('📄 最终产物', '📄 Deliverable')}
               </button>
               <button
                 class={`arp-tab ${contentTab.value === 'handoff' ? 'active' : ''}`}
                 onClick={() => (contentTab.value = 'handoff')}
               >
-                🤝 下游交接
+                {tx('🤝 下游交接', '🤝 Handoff')}
               </button>
               <button
                 class={`arp-tab ${contentTab.value === 'trace' ? 'active' : ''}`}
                 onClick={() => (contentTab.value = 'trace')}
               >
-                🧠 思考与打回
+                {tx('🧠 思考与打回', '🧠 Reasoning & revisions')}
                 {(rn?.peerRejectHistory?.length || 0) > 0 && (
                   <span class="nav-badge tabular">{rn!.peerRejectHistory!.length}</span>
                 )}
@@ -884,7 +888,7 @@ export const ArtifactReviewPanel = defineComponent({
                 class={`arp-tab ${contentTab.value === 'history' ? 'active' : ''}`}
                 onClick={() => (contentTab.value = 'history')}
               >
-                🕘 运行记录
+                {tx('🕘 运行记录', '🕘 Run history')}
                 {historyItems.value.length > 0 && (
                   <span class="nav-badge tabular">{historyItems.value.length}</span>
                 )}
@@ -896,12 +900,12 @@ export const ArtifactReviewPanel = defineComponent({
                   class={`btn btn-sm ${editingArtifact.value ? 'btn-accent' : ''}`}
                   onClick={() => (editingArtifact.value ? (editingArtifact.value = false) : startHumanRefine())}
                 >
-                  {editingArtifact.value ? '退出编辑' : '✏️ 人工调优定稿'}
+                  {editingArtifact.value ? tx('退出编辑', 'Exit editing') : tx('✏️ 人工调优定稿', '✏️ Revise deliverable')}
                 </button>
               )}
               {contentTab.value !== 'history' && (
                 <button class="btn btn-sm" onClick={copyDeliverable} disabled={!fullContent.value}>
-                  复制
+                  {tx('复制', 'Copy')}
                 </button>
               )}
             </div>
@@ -911,20 +915,20 @@ export const ArtifactReviewPanel = defineComponent({
           {isViewingHistory.value && selectedHistoryItem.value && (
             <div class="arp-history-banner">
               <div class="arp-history-banner-info">
-                <span class="pill pill-checkpoint">历史记录</span>
+                <span class="pill pill-checkpoint">{tx('历史记录', 'History')}</span>
                 <span class="tabular" style="font-weight:600;white-space:nowrap;">
                   {formatRunTime(selectedHistoryItem.value.node.startedAt || selectedHistoryItem.value.runStartedAt)}
                 </span>
                 <span class="arp-history-banner-req" title={selectedHistoryItem.value.requirement}>
-                  {selectedHistoryItem.value.requirement || '（无需求描述）'}
+                  {selectedHistoryItem.value.requirement || tx('（无需求描述）', '(No requirement)')}
                 </span>
               </div>
               <div style="display:flex;gap:6px;flex-shrink:0;">
                 <button class="btn btn-sm" onClick={() => (contentTab.value = 'history')}>
-                  返回记录列表
+                  {tx('返回记录列表', 'Back to history')}
                 </button>
                 <button class="btn btn-sm btn-primary" onClick={backToLatest}>
-                  回到最新
+                  {tx('回到最新', 'Back to latest')}
                 </button>
               </div>
             </div>
@@ -934,7 +938,7 @@ export const ArtifactReviewPanel = defineComponent({
           <div class="arp-body">
             {rn?.error && (
               <div class="arp-error-callout">
-                <strong>⚠ 执行异常提示：</strong> {rn.error}
+                <strong>{tx('⚠ 执行异常提示：', '⚠ Execution warning:')}</strong> {rn.error}
               </div>
             )}
 
@@ -956,7 +960,7 @@ export const ArtifactReviewPanel = defineComponent({
                     class="input"
                     style="flex:1;"
                     value={editNote.value}
-                    placeholder="输入调优批注（如：删掉过度设计的缓存层，明确给出 SQL 字段变更清单）"
+                    placeholder={tx('输入调优批注（如：删掉过度设计的缓存层，明确给出 SQL 字段变更清单）', 'Add review notes, e.g. remove the caching layer and list the SQL field changes')}
                     onInput={(e) => (editNote.value = (e.target as HTMLInputElement).value)}
                   />
                   <button
@@ -965,26 +969,26 @@ export const ArtifactReviewPanel = defineComponent({
                     onClick={aiDistillSummary}
                   >
                     {busy.value === 'ai-refine'
-                      ? `AI 整理中… ${(aiRefineElapsedMs.value / 1000).toFixed(1)}s`
-                      : '✨ AI 按批注整理定稿'}
+                      ? tx(`AI 整理中… ${(aiRefineElapsedMs.value / 1000).toFixed(1)}s`, `AI revising… ${(aiRefineElapsedMs.value / 1000).toFixed(1)}s`)
+                      : tx('✨ AI 按批注整理定稿', '✨ Revise with AI')}
                   </button>
                   {busy.value === 'ai-refine' && (
                     <button
                       class="btn btn-sm btn-danger"
                       onClick={() => aiRefineAbort?.abort()}
                     >
-                      取消
+                      {tx('取消', 'Cancel')}
                     </button>
                   )}
                   {busy.value !== 'ai-refine' && lastAiRefineDurationMs.value !== null && (
                     <span class="pill pill-soft tabular" style="font-size:11px;">
-                      上次整理耗时 {(lastAiRefineDurationMs.value / 1000).toFixed(1)}s
+                      {tx('上次整理耗时', 'Last revision time')} {(lastAiRefineDurationMs.value / 1000).toFixed(1)}s
                     </span>
                   )}
                 </div>
 
                 <label class="field-mini">
-                  <span>最终交付产物正文（Markdown，原版将自动保留为 .raw.md）</span>
+                  <span>{tx('最终交付产物正文（Markdown，原版将自动保留为 .raw.md）', 'Final deliverable (Markdown). The original is retained as .raw.md.')}</span>
                   <textarea
                     class="textarea"
                     style="min-height:240px;font-family:var(--font-mono);font-size:12px;"
@@ -994,7 +998,7 @@ export const ArtifactReviewPanel = defineComponent({
                 </label>
 
                 <label class="field-mini">
-                  <span>给下一位专家的交接包（下游专家将直接据此接力）</span>
+                  <span>{tx('给下一位专家的交接包（下游专家将直接据此接力）', 'Handoff notes for the next expert')}</span>
                   <textarea
                     class="textarea"
                     rows={4}
@@ -1011,7 +1015,7 @@ export const ArtifactReviewPanel = defineComponent({
                         disabled={busy.value === 'save-refine'}
                         onClick={saveRefinedOnly}
                       >
-                        💾 保存定稿并留档
+                        {tx('💾 保存定稿并留档', '💾 Save revision')}
                       </button>
                       <button
                         class="btn btn-sm btn-success"
@@ -1020,7 +1024,7 @@ export const ArtifactReviewPanel = defineComponent({
                           emit('rerun-from-node', node.id);
                         }}
                       >
-                        ▶ 保存并基于此定稿续跑下游
+                        {tx('▶ 保存并基于此定稿续跑下游', '▶ Save and continue downstream')}
                       </button>
                     </>
                   )}
@@ -1040,12 +1044,12 @@ export const ArtifactReviewPanel = defineComponent({
                         {isRunning && <span class="live-pulse-dot" />}
                         {isRunning
                           ? liveBuffer.value?.response
-                            ? '🧠 思考推理与执行轨迹（正文已开始输出）'
-                            : '🧠 角色正在实时思考推演…'
-                          : '🧠 本次思考推理与执行轨迹'}
+                            ? tx('🧠 思考推理与执行轨迹（正文已开始输出）', '🧠 Reasoning & execution trace (output in progress)')
+                            : tx('🧠 角色正在实时思考推演…', '🧠 Expert is reasoning…')
+                          : tx('🧠 本次思考推理与执行轨迹', '🧠 Reasoning & execution trace')}
                       </span>
                       <span style="font-size:11px;font-weight:500;">
-                        {thinkingExpanded.value ? '收起 ▲' : '展开 ▼'}
+                        {thinkingExpanded.value ? tx('收起 ▲', 'Collapse ▲') : tx('展开 ▼', 'Expand ▼')}
                       </span>
                     </div>
                     {thinkingExpanded.value && (
@@ -1063,7 +1067,7 @@ export const ArtifactReviewPanel = defineComponent({
                           content={liveBuffer.value?.thinking || ''}
                           streaming={isRunning}
                           variant="thinking"
-                          emptyText={isRunning ? '正在唤醒引擎并读取上下文，请稍候…' : '（无独立思考内容）'}
+                          emptyText={isRunning ? tx('正在唤醒引擎并读取上下文，请稍候…', 'Starting the engine and loading context…') : tx('（无独立思考内容）', '(No separate reasoning output)')}
                         />
                       </div>
                     )}
@@ -1071,13 +1075,13 @@ export const ArtifactReviewPanel = defineComponent({
                 )}
                 {!rn && sp?.outputContract && (
                   <div class="contract-preview-card">
-                    <div class="section-label">本专家目标结果契约（尚未执行）</div>
+                    <div class="section-label">{tx('本专家目标结果契约（尚未执行）', 'Expected output (node has not run)')}</div>
                     <div>
-                      <strong>给用户看：</strong>
+                      <strong>{tx('给用户看：', 'For the user:')}</strong>
                       {sp.outputContract.userGoal}
                     </div>
                     <div style="margin-top:4px;">
-                      <strong>给下位专家：</strong>
+                      <strong>{tx('给下位专家：', 'For the next expert:')}</strong>
                       {sp.outputContract.nextSpecialistGoal}
                     </div>
                   </div>
@@ -1086,21 +1090,21 @@ export const ArtifactReviewPanel = defineComponent({
                   content={displayedBody}
                   streaming={isRunning}
                   variant="answer"
-                  emptyText="该节点尚未执行。点击左侧画布的「📌 需求输入起点」填写需求并启动流程即可看到完整产物。"
+                  emptyText={tx('该节点尚未执行。点击左侧画布的「📌 需求输入起点」填写需求并启动流程即可看到完整产物。', 'This node has not run. Enter a requirement at the start node and run the workflow to see its output.')}
                 />
               </>
             ) : contentTab.value === 'handoff' ? (
               <MarkdownView
                 content={fullHandoff.value || rn?.finalHandoff || ''}
                 variant="answer"
-                emptyText="暂无下游交接摘要（执行完成后自动生成，也可点击「✏️ 人工调优定稿」自定义交接包）"
+                emptyText={tx('暂无下游交接摘要（执行完成后自动生成，也可点击「✏️ 人工调优定稿」自定义交接包）', 'No handoff yet. One is generated after execution. You can also add one under Revise deliverable.')}
               />
             ) : contentTab.value === 'history' ? (
               <div class="arp-history-wrap">
                 <div class="arp-history-toolbar">
                   <span style="font-size:12px;color:var(--text-secondary);">
-                    本专家在当前任务中共运行{' '}
-                    <strong class="tabular">{visibleHistoryItems.value.length}</strong> 次（按时间倒序，点击查看完整产物）
+                    {tx('本专家在当前任务中共运行', 'Runs by this expert:')}{' '}
+                    <strong class="tabular">{visibleHistoryItems.value.length}</strong> {tx('次（按时间倒序，点击查看完整产物）', ' (newest first; select a run to view its output)')}
                   </span>
                   <div style="display:flex;align-items:center;gap:10px;">
                     <label class="check-row" style="font-size:11.5px;color:var(--text-secondary);">
@@ -1109,25 +1113,25 @@ export const ArtifactReviewPanel = defineComponent({
                         checked={hideDryRun.value}
                         onChange={(e) => (hideDryRun.value = (e.target as HTMLInputElement).checked)}
                       />
-                      <span>隐藏模拟校验</span>
+                      <span>{tx('隐藏模拟校验', 'Hide simulations')}</span>
                     </label>
                     <button
                       class="btn btn-sm"
                       disabled={historyLoading.value}
                       onClick={() => void loadNodeHistory()}
                     >
-                      {historyLoading.value ? '刷新中…' : '刷新'}
+                      {historyLoading.value ? tx('刷新中…', 'Refreshing…') : tx('刷新', 'Refresh')}
                     </button>
                   </div>
                 </div>
 
                 {historyLoading.value && historyItems.value.length === 0 ? (
-                  <div class="empty-card">正在加载历史运行记录…</div>
+                  <div class="empty-card">{tx('正在加载历史运行记录…', 'Loading run history…')}</div>
                 ) : visibleHistoryItems.value.length === 0 ? (
                   <div class="empty-card">
-                    <p style="margin:0 0 6px;font-weight:550;">暂无运行记录</p>
+                    <p style="margin:0 0 6px;font-weight:550;">{tx('暂无运行记录', 'No run history')}</p>
                     <p style="margin:0;font-size:12px;color:var(--text-muted);">
-                      该专家在当前任务中每运行一次，都会自动在此留存一条记录，方便随时回溯历史产物与交接包。
+                      {tx('该专家在当前任务中每运行一次，都会自动在此留存一条记录，方便随时回溯历史产物与交接包。', 'Each run adds a record with its artifacts and handoff notes.')}
                     </p>
                   </div>
                 ) : (
@@ -1152,31 +1156,31 @@ export const ArtifactReviewPanel = defineComponent({
                                 {formatRunTime(item.node.startedAt || item.runStartedAt)}
                               </span>
                               <span class={`pill ${statusPillClass(item.node.status)} tabular`}>
-                                {STATUS_LABEL[item.node.status] || item.node.status}
+                                {statusLabels.value[item.node.status] || item.node.status}
                                 {item.node.durationMs ? ` · ${(item.node.durationMs / 1000).toFixed(1)}s` : ''}
                               </span>
                               <span class="engine-tag">{item.node.engine}</span>
                               {item.executionMode === 'dry_run' && (
-                                <span class="pill pill-soft">🧪 模拟</span>
+                                <span class="pill pill-soft">{tx('🧪 模拟', '🧪 Simulation')}</span>
                               )}
                               {item.node.humanEdited && (
-                                <span class="pill pill-hard">✎ 已调优</span>
+                                <span class="pill pill-hard">{tx('✎ 已调优', '✎ Revised')}</span>
                               )}
                               {(item.node.revisionCount || 0) > 0 && (
                                 <span class="pill pill-checkpoint tabular">
-                                  ↩ 返工 {item.node.revisionCount} 次
+                                  {tx(`↩ 返工 ${item.node.revisionCount} 次`, `↩ Revisions: ${item.node.revisionCount}`)}
                                 </span>
                               )}
                             </div>
                             <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
-                              {isLatest && <span class="pill pill-hired">最新</span>}
-                              {isActive && <span class="pill pill-candidate">当前查看</span>}
+                              {isLatest && <span class="pill pill-hired">{tx('最新', 'Latest')}</span>}
+                              {isActive && <span class="pill pill-candidate">{tx('当前查看', 'Viewing')}</span>}
                             </div>
                           </div>
 
                           <div class="arp-history-req" title={item.requirement}>
-                            <span style="color:var(--text-muted);">任务需求：</span>
-                            {item.requirement || '（未填写需求说明）'}
+                            <span style="color:var(--text-muted);">{tx('任务需求：', 'Requirement:')}</span>
+                            {item.requirement || tx('（未填写需求说明）', '(No requirement)')}
                           </div>
 
                           {item.node.error ? (
@@ -1195,12 +1199,18 @@ export const ArtifactReviewPanel = defineComponent({
                 {(rn?.peerRejectHistory || []).length > 0 && (
                   <div class="peer-reject-box">
                     <div class="section-label" style="color:var(--danger);">
-                      ↩ 专家互审打回记录（共 {rn!.peerRejectHistory!.length} 次）
+                      {tx(
+                        `↩ 专家互审打回记录（共 ${rn!.peerRejectHistory!.length} 次）`,
+                        `↩ Peer review returns (${rn!.peerRejectHistory!.length})`,
+                      )}
                     </div>
                     {rn!.peerRejectHistory!.map((entry, idx) => (
                       <div key={idx} class="peer-reject-item">
                         <div>
-                          <strong>第 {entry.round} 轮 · 来自「{entry.fromLabel}」</strong>：{entry.reason}
+                          <strong>{tx(
+                            `第 ${entry.round} 轮 · 来自「${entry.fromLabel}」：`,
+                            `Round ${entry.round} from “${entry.fromLabel}”: `,
+                          )}</strong>{entry.reason}
                         </div>
                         <ul style="margin:4px 0 0;padding-left:18px;font-size:12px;">
                           {entry.requiredFixes.map((f, i) => (
@@ -1215,7 +1225,7 @@ export const ArtifactReviewPanel = defineComponent({
                   content={liveBuffer.value?.thinking || ''}
                   streaming={isRunning}
                   variant="thinking"
-                  emptyText="（无实时思考流记录）"
+                  emptyText={tx('（无实时思考流记录）', '(No live reasoning trace)')}
                 />
               </div>
             )}
@@ -1233,7 +1243,7 @@ export const ArtifactReviewPanel = defineComponent({
                 <input
                   class="input"
                   value={approvalFeedback.value}
-                  placeholder="可选补充指示；如需打回重做请填写具体修改意见…"
+                  placeholder={tx('可选补充指示；如需打回重做请填写具体修改意见…', 'Add instructions or explain what needs to change before returning for revision…')}
                   onInput={(e) => (approvalFeedback.value = (e.target as HTMLInputElement).value)}
                 />
               </div>
@@ -1243,7 +1253,7 @@ export const ArtifactReviewPanel = defineComponent({
                   disabled={Boolean(busy.value)}
                   onClick={() => submitCheckpoint('approve')}
                 >
-                  ✅ {editingArtifact.value ? '以调优定稿放行，流转下一步' : '审校通过，流转下一步'}
+                  ✅ {editingArtifact.value ? tx('以调优定稿放行，流转下一步', 'Approve revised output and continue') : tx('审校通过，流转下一步', 'Approve and continue')}
                 </button>
                 {ancestorNodes.value.length > 0 && (
                   <select
@@ -1252,10 +1262,10 @@ export const ArtifactReviewPanel = defineComponent({
                     value={rejectTargetNodeId.value}
                     onChange={(e) => (rejectTargetNodeId.value = (e.target as HTMLSelectElement).value)}
                   >
-                    <option value="">打回目标：当前节点重做</option>
+                    <option value="">{tx('打回目标：当前节点重做', 'Return to the current node')}</option>
                     {ancestorNodes.value.map((anc) => (
                       <option key={anc.id} value={anc.id}>
-                        ↩ 打回至「{anc.label}」并重跑后续链路
+                        {tx('↩ 打回至「', '↩ Return to “')}{anc.label}{tx('」并重跑后续链路', '” and rerun downstream')}
                       </option>
                     ))}
                   </select>
@@ -1265,17 +1275,17 @@ export const ArtifactReviewPanel = defineComponent({
                   disabled={Boolean(busy.value)}
                   onClick={() => submitCheckpoint('revise')}
                 >
-                  🔄 {rejectTargetNodeId.value ? '定向打回上游' : '打回重做'}
+                  🔄 {rejectTargetNodeId.value ? tx('定向打回上游', 'Return to an upstream node') : tx('打回重做', 'Return for revision')}
                 </Button>
                 <Popconfirm
-                  title="确认终止当前运行吗？"
-                  okText="确认终止"
-                  cancelText="取消"
+                  title={tx('确认终止当前运行吗？', 'Stop the current run?')}
+                  okText={tx('确认终止', 'Stop run')}
+                  cancelText={tx('取消', 'Cancel')}
                   okType="danger"
                   onConfirm={() => submitCheckpoint('abort')}
                 >
                   <Button size="small" danger disabled={Boolean(busy.value)}>
-                    ⏹ 终止
+                    {tx('⏹ 终止', '⏹ Stop')}
                   </Button>
                 </Popconfirm>
               </div>
@@ -1288,12 +1298,12 @@ export const ArtifactReviewPanel = defineComponent({
               <Input
                 size="small"
                 value={quickFeedback.value}
-                placeholder="💬 发现产物偏差？记一句纠偏沉淀经验（或点右上角「大屏查看/回复」追问修订）"
+                placeholder={tx('💬 发现产物偏差？记一句纠偏沉淀经验（或点右上角「大屏查看/回复」追问修订）', '💬 Add a correction to capture a lesson, or open the full-screen view to request a revision')}
                 onUpdate:value={(v: string) => (quickFeedback.value = v)}
                 onPressEnter={() => void submitQuickCorrection()}
               />
               <Button size="small" onClick={submitQuickCorrection}>
-                纠偏入库
+                {tx('纠偏入库', 'Save correction')}
               </Button>
             </div>
           )}

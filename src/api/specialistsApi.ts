@@ -126,17 +126,25 @@ export const specialistsApi = {
     payload: {
       caseId?: string;
       customPrompt?: string;
-      engineA: EngineType;
-      engineB: EngineType;
+      engines?: EngineType[];
+      engineA?: EngineType;
+      engineB?: EngineType;
       cwd?: string;
       dryRun?: boolean;
     },
     signal?: AbortSignal,
   ) =>
-    requestJson<{ ok: boolean; attemptA?: InterviewAttempt; attemptB?: InterviewAttempt }>(
-      `/api/specialists/${encodeURIComponent(id)}/pk`,
-      { method: 'POST', body: JSON.stringify(payload), signal },
-    ),
+    requestJson<{
+      ok: boolean;
+      attempts?: InterviewAttempt[];
+      attemptA?: InterviewAttempt;
+      attemptB?: InterviewAttempt;
+      failures?: Array<{ engine: EngineType; error: string }>;
+    }>(`/api/specialists/${encodeURIComponent(id)}/pk`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
   decide: (
     id: string,
     payload: {
@@ -146,12 +154,14 @@ export const specialistsApi = {
       reviewerNotes: string;
       switchEngine?: EngineType;
       switchModel?: string;
+      dryRun?: boolean;
     },
   ) =>
     requestJson<{
       ok: boolean;
       specialist?: SpecialistProfile;
       upgraded?: boolean;
+      upgradeSummary?: string;
       correction?: CorrectionInboxItem;
     }>(`/api/specialists/${encodeURIComponent(id)}/decide`, {
       method: 'POST',

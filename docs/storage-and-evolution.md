@@ -4,7 +4,7 @@
 
 ## 一、永久双存储布局（SQLite WAL + FTS5 + 永久 `data/archives/`）
 
-默认根目录为 `d:\edgeros\agent-guild\data\`（可通过环境变量 `AGENT_GUILD_DATA_DIR` 重定向，已加入 `.gitignore`，永不自动删除用户业务数据）：
+默认根目录为 `data/`（可通过环境变量 `AGENT_GUILD_DATA_DIR` 重定向，已加入 `.gitignore`，永不自动删除用户业务数据）：
 
 ```text
 data/

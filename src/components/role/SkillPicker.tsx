@@ -1,5 +1,6 @@
 import { computed, defineComponent, ref } from 'vue';
 import type { InstalledSkillInfo } from '../../../shared/types';
+import { tx } from '../../i18n';
 
 export const SkillPicker = defineComponent({
   name: 'SkillPicker',
@@ -32,10 +33,15 @@ export const SkillPicker = defineComponent({
           <input
             class="input"
             value={query.value}
-            placeholder="筛选本地已安装 Skills（如 emil-design-eng / fuzzy-to-product）"
+            placeholder={tx(
+              '筛选本地已安装 Skills（如 emil-design-eng / fuzzy-to-product）',
+              'Filter installed local skills (e.g. emil-design-eng / fuzzy-to-product)',
+            )}
             onInput={(e) => (query.value = (e.target as HTMLInputElement).value)}
           />
-          <span class="pill pill-soft tabular">已选 {props.modelValue.length}</span>
+          <span class="pill pill-soft tabular">
+            {tx(`已选 ${props.modelValue.length}`, `${props.modelValue.length} selected`)}
+          </span>
         </div>
         <div class="skill-chip-grid">
           {filtered.value.map((sk) => {
@@ -54,7 +60,9 @@ export const SkillPicker = defineComponent({
             );
           })}
           {filtered.value.length === 0 && (
-            <div style="color:var(--text-muted);font-size:12px;padding:6px;">未找到匹配的本地 Skill</div>
+            <div style="color:var(--text-muted);font-size:12px;padding:6px;">
+              {tx('未找到匹配的本地 Skill', 'No matching local skills found')}
+            </div>
           )}
         </div>
       </div>

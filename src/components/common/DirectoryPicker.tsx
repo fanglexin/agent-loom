@@ -2,6 +2,7 @@ import { defineComponent, onMounted, ref } from 'vue';
 import { Button, Input } from 'ant-design-vue';
 import { fsApi } from '../../api/scheduleApi';
 import { useGuildStore } from '../../composables/useGuildStore';
+import { t, tx } from '../../i18n';
 import {
   cancelDirectoryPickerBridge,
   isTauriRuntime,
@@ -12,7 +13,7 @@ export const DirectoryPicker = defineComponent({
   name: 'DirectoryPicker',
   props: {
     modelValue: { type: String, default: '' },
-    placeholder: { type: String, default: '可选：输入或选择工作区路径' },
+    placeholder: { type: String, default: '' },
     compact: { type: Boolean, default: false },
   },
   emits: ['update:modelValue'],
@@ -49,12 +50,17 @@ export const DirectoryPicker = defineComponent({
         if (!res.cancelled && res.path) {
           emit('update:modelValue', res.path);
           void loadRecent();
-          store.showToast(`已选择目录：${res.path}`);
+          store.showToast(tx(`已选择目录：${res.path}`, `Selected directory: ${res.path}`));
         } else if (res.error) {
           store.showToast(res.error);
         }
       } catch (err) {
-        store.showToast(`打开系统目录选择器失败：${(err as Error).message}`);
+        store.showToast(
+          tx(
+            `打开系统目录选择器失败：${(err as Error).message}`,
+            `Failed to open directory picker: ${(err as Error).message}`,
+          ),
+        );
       } finally {
         picking.value = false;
       }
@@ -68,7 +74,9 @@ export const DirectoryPicker = defineComponent({
             size={props.compact ? 'small' : 'middle'}
             style={`flex:1;font-family:var(--font-mono);font-size:${props.compact ? '11.5px' : '12px'};${props.compact ? 'padding:4px 8px;' : ''}`}
             value={props.modelValue}
-            placeholder={props.placeholder}
+            placeholder={
+              props.placeholder || tx('可选：输入或选择工作区路径', 'Optional: enter or select workspace path')
+            }
             onInput={(e) => emit('update:modelValue', (e.target as HTMLInputElement).value)}
           />
           <Button
@@ -77,24 +85,26 @@ export const DirectoryPicker = defineComponent({
             loading={picking.value && inTauri}
             title={
               inTauri
-                ? '使用系统原生资源管理器选择目录（Tauri）'
+                ? tx('使用系统原生资源管理器选择目录（Tauri）', 'Pick a folder with the native file explorer (Tauri)')
                 : picking.value
-                  ? '点击取消当前系统选择弹窗'
-                  : '调用系统原生文件夹选择弹窗'
+                  ? tx('点击取消当前系统选择弹窗', 'Click to cancel the active folder dialog')
+                  : tx('调用系统原生文件夹选择弹窗', 'Open native folder picker dialog')
             }
             onClick={handlePickerClick}
           >
-            {picking.value && !inTauri ? '✕ 取消选择' : '📁 选择目录'}
+            {picking.value && !inTauri
+              ? tx('✕ 取消选择', '✕ Cancel')
+              : tx('📁 选择目录', '📁 Browse')}
           </Button>
           {Boolean(props.modelValue) && (
             <Button
               size="small"
               type="text"
               danger
-              title="一键清除已选工作区路径"
+              title={tx('一键清除已选工作区路径', 'Clear selected workspace path')}
               onClick={() => emit('update:modelValue', '')}
             >
-              {props.compact ? '清除' : '✕ 清除'}
+              {props.compact ? t('dirPicker.clear') : tx('✕ 清除', '✕ Clear')}
             </Button>
           )}
         </div>

@@ -3,20 +3,18 @@ import type { EngineRegistry } from '../engines/registry.js';
 import type { IGuildRepository } from '../storage/repository.js';
 import { discoverInstalledSkills } from './skillsCatalog.js';
 
-const SURNAME_POOL = ['裴', '崔', '卢', '李', '郑', '王', '沈', '温', '许', '谢', '秦', '房', '杜', '魏'];
-const GIVEN_POOL = ['砚', '衡', '溯', '策', '言', '川', '岚', '清', '远', '墨', '安', '致', '明', '景'];
 const COLOR_POOL = ['#0369a1', '#0f766e', '#7c3aed', '#b45309', '#be123c', '#1d4ed8', '#047857'];
 
-function resolveTangOfficialTitle(idea: string): string {
-  if (/检索|搜索|查询|调研|情报|竞品|翻查|溯源|commit|git/i.test(idea)) return '不良帅';
-  if (/架构|方案|规划|产品|拆解|蓝图|顶层/i.test(idea)) return '中书舍人';
-  if (/评审|审查|红队|挑刺|封驳|把关|code\s*review/i.test(idea)) return '门下给事中';
-  if (/测试|验收|审计|安全|门禁|巡检|漏洞|qa|e2e/i.test(idea)) return '监察御史';
-  if (/设计|交互|动效|视觉|ui|ux|figma|美学/i.test(idea)) return '将作少监';
-  if (/总结|日报|周报|复盘|汇报|文档|写作|纪要|润色/i.test(idea)) return '起居舍人';
-  if (/面试|考核|考官|招聘|选拔/i.test(idea)) return '吏部考功郎';
-  if (/数据|知识|记忆|反思|沉淀|归档/i.test(idea)) return '史馆修撰';
-  return '工部郎中';
+function resolveRoleCategoryTitle(idea: string): string {
+  if (/检索|搜索|查询|调研|情报|竞品|翻查|溯源|commit|git/i.test(idea)) return '行业研究员';
+  if (/架构|方案|规划|产品|拆解|蓝图|顶层/i.test(idea)) return '系统架构师';
+  if (/评审|审查|红队|挑刺|封驳|把关|code\s*review/i.test(idea)) return '代码审查官';
+  if (/测试|验收|审计|安全|门禁|巡检|漏洞|qa|e2e/i.test(idea)) return '质量与安全工程师';
+  if (/设计|交互|动效|视觉|ui|ux|figma|美学/i.test(idea)) return 'UI/UX 设计师';
+  if (/总结|日报|周报|复盘|汇报|文档|写作|纪要|润色/i.test(idea)) return '技术文档工程师';
+  if (/面试|考核|考官|招聘|选拔/i.test(idea)) return '首席面试官';
+  if (/数据|知识|记忆|反思|沉淀|归档/i.test(idea)) return '知识管理工程师';
+  return '全栈工程师';
 }
 
 function extractJsonObject(raw: string): Record<string, any> | null {
@@ -41,9 +39,9 @@ export function buildFallbackRoleDraft(idea: string, installedSkillNames: string
     .trim()
     .slice(0, 14) || '事务实操';
   const idx = Math.abs(clean.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0));
-  const tangTitle = resolveTangOfficialTitle(clean);
-  const persona = `${SURNAME_POOL[idx % SURNAME_POOL.length]}${GIVEN_POOL[(idx * 3) % GIVEN_POOL.length]} · ${tangTitle}`;
-  const fullName = `${tangTitle} · ${shortRole}`;
+  const categoryTitle = resolveRoleCategoryTitle(clean);
+  const persona = shortRole.length >= 2 ? shortRole : categoryTitle;
+  const fullName = shortRole === categoryTitle ? categoryTitle : `${categoryTitle} · ${shortRole}`;
 
   // Match relevant local skills by keyword
   const lower = clean.toLowerCase();
@@ -52,7 +50,7 @@ export function buildFallbackRoleDraft(idea: string, installedSkillNames: string
       if (/动画|动效|ui|交互|前端|性能|布局|layout/i.test(clean)) {
         return /emil-design-eng|animate|animation-performance|fix-layout-shift|break-ui/i.test(name);
       }
-      if (/测试|验收|e2e/i.test(clean)) return /acohub-auto-e2e|fuzzy-to-product/i.test(name);
+      if (/测试|验收|e2e/i.test(clean)) return /e2e|test|qa|fuzzy-to-product/i.test(name);
       if (/figma|设计/i.test(clean)) return /figma|emil-design-eng/i.test(name);
       return lower.includes(name.toLowerCase());
     })
@@ -76,9 +74,9 @@ export function buildFallbackRoleDraft(idea: string, installedSkillNames: string
   return {
     personaName: persona,
     name: fullName,
-    roleTitle: `${shortRole} (${tangTitle})`,
+    roleTitle: `${shortRole} (${categoryTitle})`,
     tagline: `聚焦「${clean.slice(0, 28)}」，给出清晰结论与可落地交付`,
-    specialtyTags: [tangTitle, shortRole.slice(0, 8), '直接交付'],
+    specialtyTags: [categoryTitle, shortRole.slice(0, 8), '直接交付'],
     color: COLOR_POOL[idx % COLOR_POOL.length],
     boundSkills: matchedSkills,
     allowedCapabilities: [
@@ -104,7 +102,7 @@ export function buildFallbackRoleDraft(idea: string, installedSkillNames: string
       ],
     },
     resourceHints,
-    systemPrompt: `你是「${shortRole}」（${tangTitle}）。\n1. 直接交付：自主查证上下文，给出可执行方案与明确结论，不写套话；\n2. 少打扰：仅缺外部硬资源（账号/URL/私有文档/业务二选一）时发 <resource_request>；\n3. 清晰交接：正文简明扼要，末尾附 <handoff> 列出结论、产物与待办。`,
+    systemPrompt: `你是「${shortRole}」（${categoryTitle}）。\n1. 直接交付：自主查证上下文，给出可执行方案与明确结论，不写套话；\n2. 少打扰：仅缺外部硬资源（账号/URL/私有文档/业务二选一）时发 <resource_request>；\n3. 清晰交接：正文简明扼要，末尾附 <handoff> 列出结论、产物与待办。`,
     interviewCases: [
       {
         id: `gen-${Date.now().toString(36)}`,
@@ -149,18 +147,18 @@ export async function generateRoleDraft(
     .join('\n');
 
   const prompt = [
-    '你是 WorthyHall 集贤的角色架构师。根据用户一句话需求，生成「简洁明确、开箱即用、具唐代官职韵味」的角色档案。',
+    '你是 WorthyHall 的角色架构师。根据用户一句话需求，生成「简洁明确、开箱即用、专业清晰」的角色档案。',
     `用户需求：${idea}`,
     `本机已安装 Skills（仅从以下精确名称中选 0-4 个真正相关的，勿编造）：\n${skillSummary || '（无）'}`,
-    '硬性要求（务必精炼，严禁长篇大论与官样套话）：',
-    '1. 命名：按唐代三省六部体系赋官职（方案=中书舍人，评审=门下给事中，开发/运维=工部郎中，调研=不良帅，设计=将作少监，测试/安全=监察御史，文档=起居舍人，考核=吏部考功郎），禁止出现「专家/大师/顾问」；',
+    '硬性要求（务必精炼，严禁长篇大论与空泛套话）：',
+    '1. 命名：使用清晰直观的现代专业岗位名称（如：系统架构师、代码审查官、前端性能优化工程师、UI/UX 设计师、质量验收工程师、技术文档工程师），不要使用古风官职或空泛头衔；',
     '2. 篇幅红线：tagline ≤ 30 字；specialtyTags 2-3 个（每个 ≤ 8 字）；allowedCapabilities 2-4 条（每条 ≤ 22 字）；forbiddenCapabilities 2-3 条（每条 ≤ 22 字）；benchmarkPolicy ≤ 35 字；userGoal / nextSpecialistGoal 各 ≤ 30 字；',
     '3. systemPrompt 必须精炼（80-160 字以内）：用 3-4 条编号短指令直指核心职责、少打扰原则与输出标准，不要铺垫、不要重复；',
     '4. interviewCasePrompt ≤ 120 字，直给真实场景与 2-3 个具体考察点；不绑定底层引擎。',
     '严格只输出单个 JSON 对象（不要任何前后说明）：',
     JSON.stringify({
-      personaName: '姓氏单字名 · 唐代官职（如：裴川 · 工部郎中）',
-      name: '唐代官职 · 简短职能（如：工部郎中 · 前端性能优化）',
+      personaName: '简洁直观的角色名称（如：前端性能优化工程师）',
+      name: '岗位职能（如：前端工程 · 性能优化）',
       roleTitle: 'English Role Title',
       tagline: '≤30字的一句话职责定位',
       specialtyTags: ['标签1', '标签2', '标签3'],

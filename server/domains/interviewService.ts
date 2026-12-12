@@ -195,8 +195,9 @@ export async function runHeadToHeadPK(
   params: {
     caseId?: string;
     customPrompt?: string;
-    engineA: EngineType;
-    engineB: EngineType;
+    engines?: EngineType[];
+    engineA?: EngineType;
+    engineB?: EngineType;
     cwd?: string;
     dryRun?: boolean;
     emit?: InterviewEventEmitter;
@@ -204,48 +205,71 @@ export async function runHeadToHeadPK(
   vault?: ArchiveVault,
 ): Promise<{
   ok: boolean;
+  attempts?: InterviewAttempt[];
   attemptA?: InterviewAttempt;
   attemptB?: InterviewAttempt;
+  failures?: Array<{ engine: EngineType; error: string }>;
   error?: string;
 }> {
   const specialist = repo.getSpecialist(specialistId);
   if (!specialist) return { ok: false, error: `未找到专家 ${specialistId}` };
 
-  const [resA, resB] = await Promise.all([
-    runSpecialistInterview(
-      repo,
-      engines,
-      specialistId,
-      {
-        caseId: params.caseId,
-        customPrompt: params.customPrompt,
-        overrideEngine: params.engineA,
-        cwd: params.cwd,
-        dryRun: params.dryRun,
-        emit: params.emit,
-      },
-      vault,
-    ),
-    runSpecialistInterview(
-      repo,
-      engines,
-      specialistId,
-      {
-        caseId: params.caseId,
-        customPrompt: params.customPrompt,
-        overrideEngine: params.engineB,
-        cwd: params.cwd,
-        dryRun: params.dryRun,
-        emit: params.emit,
-      },
-      vault,
-    ),
-  ]);
-
-  if (!resA.ok || !resB.ok || !resA.attempt || !resB.attempt) {
-    return { ok: false, error: resA.error || resB.error };
+  const rawList: EngineType[] =
+    Array.isArray(params.engines) && params.engines.length > 0
+      ? params.engines
+      : [params.engineA || 'primary', params.engineB || 'codex'];
+  const uniqueEngines = [...new Set(rawList.filter(Boolean))];
+  if (uniqueEngines.length < 2) {
+    return { ok: false, error: '多引擎同题 PK 至少需要选择 2 个不同的引擎' };
   }
-  return { ok: true, attemptA: resA.attempt, attemptB: resB.attempt };
+
+  const settled = await Promise.all(
+    uniqueEngines.map(async (eng) => {
+      try {
+        const res = await runSpecialistInterview(
+          repo,
+          engines,
+          specialistId,
+          {
+            caseId: params.caseId,
+            customPrompt: params.customPrompt,
+            overrideEngine: eng,
+            cwd: params.cwd,
+            dryRun: params.dryRun,
+            emit: params.emit,
+          },
+          vault,
+        );
+        if (res.ok && res.attempt) {
+          return { ok: true as const, engine: eng, attempt: res.attempt };
+        }
+        return { ok: false as const, engine: eng, error: res.error || '执行失败' };
+      } catch (err) {
+        return { ok: false as const, engine: eng, error: (err as Error).message };
+      }
+    }),
+  );
+
+  const attempts = settled.filter((r) => r.ok).map((r) => r.attempt);
+  const failures = settled
+    .filter((r): r is { ok: false; engine: EngineType; error: string } => !r.ok)
+    .map((r) => ({ engine: r.engine, error: r.error }));
+
+  if (attempts.length === 0) {
+    return {
+      ok: false,
+      failures,
+      error: failures.map((f) => `${f.engine}: ${f.error}`).join('；') || '多引擎 PK 执行失败',
+    };
+  }
+
+  return {
+    ok: true,
+    attempts,
+    attemptA: attempts[0],
+    attemptB: attempts[1],
+    failures: failures.length > 0 ? failures : undefined,
+  };
 }
 
 export interface InterviewDecisionInput {
@@ -255,12 +279,105 @@ export interface InterviewDecisionInput {
   reviewerNotes: string;
   switchEngine?: EngineType;
   switchModel?: string;
+  dryRun?: boolean;
+  cwd?: string;
+}
+
+function stripLegacyVersionClauses(prompt: string): string {
+  return prompt
+    .replace(/\n*\[v\d+\s*面试淘汰升级强化指令\][\s\S]*?(?=\n\n\[|$)/g, '')
+    .replace(/\n*【核心改进准则】[\s\S]*$/g, '')
+    .trim();
+}
+
+function dedupeMergeList(existing: string[], additions: string[], maxLen = 8): string[] {
+  const seen = new Set(existing.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const merged = [...existing.map((s) => s.trim()).filter(Boolean)];
+  for (const raw of additions) {
+    const item = raw.trim();
+    if (!item || seen.has(item.toLowerCase())) continue;
+    seen.add(item.toLowerCase());
+    merged.push(item);
+    if (merged.length >= maxLen) break;
+  }
+  return merged;
+}
+
+function applyUpgradeResult(
+  repo: IGuildRepository,
+  specialist: SpecialistProfile,
+  updatedAttempt: InterviewAttempt | undefined,
+  input: InterviewDecisionInput,
+  distilled: {
+    systemPrompt: string;
+    allowedCapabilities?: string[];
+    forbiddenCapabilities?: string[];
+    upgradeSummary: string;
+  },
+  vault?: ArchiveVault,
+): {
+  ok: boolean;
+  specialist?: SpecialistProfile;
+  upgraded?: boolean;
+  upgradeSummary?: string;
+  correction?: CorrectionInboxItem;
+  error?: string;
+} {
+  const nextVersion = specialist.version + 1;
+  const nextEngine = input.switchEngine || specialist.engine;
+  const nextModel = input.switchModel || specialist.model;
+  const notes = input.reviewerNotes.trim() || distilled.upgradeSummary;
+
+  const updated = repo.updateSpecialist(specialist.id, {
+    version: nextVersion,
+    hireStatus: 'candidate',
+    engine: nextEngine,
+    model: nextModel,
+    effort: 'high',
+    systemPrompt: distilled.systemPrompt.trim(),
+    ...(distilled.allowedCapabilities ? { allowedCapabilities: distilled.allowedCapabilities } : {}),
+    ...(distilled.forbiddenCapabilities ? { forbiddenCapabilities: distilled.forbiddenCapabilities } : {}),
+    upgradeLog: [
+      {
+        fromVersion: specialist.version,
+        toVersion: nextVersion,
+        reason: notes,
+        changes: distilled.upgradeSummary,
+        at: new Date().toISOString(),
+      },
+      ...specialist.upgradeLog,
+    ],
+  });
+
+  if (updated) {
+    if (updatedAttempt) vault?.exportInterviewTranscript(updated, updatedAttempt);
+    vault?.exportSpecialistManual(updated, retrieveTopLessons(repo, updated.id, 50));
+  }
+
+  let correction: CorrectionInboxItem | undefined;
+  if (notes.length >= 4) {
+    correction = enqueueCorrection(repo, {
+      specialistId: specialist.id,
+      source: 'interview_reject',
+      sourceRefId: input.attemptId,
+      rawFeedback: notes,
+      contextExcerpt: `面试评分 ${input.score}/100，已提炼优化：${distilled.upgradeSummary}`,
+    });
+  }
+
+  return {
+    ok: true,
+    specialist: updated,
+    upgraded: true,
+    upgradeSummary: distilled.upgradeSummary,
+    correction,
+  };
 }
 
 /**
  * Boss holds final hiring authority.
- * On `reject_and_upgrade` (or low-score feedback), enqueues a CorrectionInboxItem for the 3-stage
- * summarize -> user-decides-injection flow instead of silently polluting L1 memory!
+ * On `reject_and_upgrade`, distills concrete quality rules cleanly (never appending v1/v2 noise)
+ * and enqueues a CorrectionInboxItem for the 3-stage learning flow.
  */
 export function decideSpecialistInterview(
   repo: IGuildRepository,
@@ -271,6 +388,7 @@ export function decideSpecialistInterview(
   ok: boolean;
   specialist?: SpecialistProfile;
   upgraded?: boolean;
+  upgradeSummary?: string;
   correction?: CorrectionInboxItem;
   error?: string;
 } {
@@ -297,58 +415,161 @@ export function decideSpecialistInterview(
     return { ok: true, specialist: updated, upgraded: false };
   }
 
-  // Reject & Headhunt Upgrade to v+1
-  const nextVersion = specialist.version + 1;
-  const nextEngine = input.switchEngine || specialist.engine;
-  const nextModel = input.switchModel || specialist.model;
-  const notes = input.reviewerNotes.trim() || '未达到行业标杆深度与可执行性标准';
-  const upgradeClause = `\n\n[v${nextVersion} 面试淘汰升级强化指令] 上一任候选人（v${specialist.version}）因「${notes}」被淘汰。你必须重点攻克该短板：先给结论与大厂大用户量标杆证据，给出可直接落地的精确契约/边界/量化指标，严禁空话套话。`;
+  // Deterministic clean distillation (no v1/v2 boilerplate)
+  const basePrompt = stripLegacyVersionClauses(specialist.systemPrompt);
+  const evalObj = updatedAttempt?.interviewerEval;
+  const distilledRules: string[] = [];
+  if (input.reviewerNotes.trim()) {
+    distilledRules.push(input.reviewerNotes.trim());
+  }
+  if (evalObj?.upgradeAdvice?.trim()) {
+    distilledRules.push(evalObj.upgradeAdvice.trim());
+  }
+  if (evalObj?.flaws?.length) {
+    distilledRules.push(...evalObj.flaws.slice(0, 2).map((f) => `补齐短板：${f.trim()}`));
+  }
+  if (distilledRules.length === 0) {
+    distilledRules.push('先给明确结论与可执行方案，补齐关键边界条件与量化验收标准');
+  }
 
-  const changesDesc = [
-    nextEngine !== specialist.engine ? `引擎切换：${specialist.engine} → ${nextEngine}` : null,
-    nextModel !== specialist.model ? `模型升级：${specialist.model} → ${nextModel}` : null,
-    specialist.effort !== 'high' ? `推理深度：${specialist.effort} → high` : null,
-    '注入针对性强化约束（定向修补淘汰短板）',
-  ]
-    .filter(Boolean)
-    .join('；');
+  const uniqueRules = [...new Set(distilledRules)].slice(0, 3);
+  const nextPrompt = `${basePrompt}\n\n【核心改进准则】\n${uniqueRules.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
+  const addAllowed = evalObj?.strengths?.slice(0, 1).map((s) => s.slice(0, 28)) || [];
+  const addForbidden = input.reviewerNotes.trim()
+    ? [`避免：${input.reviewerNotes.trim().slice(0, 24)}`]
+    : [];
 
-  const updated = repo.updateSpecialist(specialist.id, {
-    version: nextVersion,
-    hireStatus: 'candidate',
-    engine: nextEngine,
-    model: nextModel,
-    effort: 'high',
-    systemPrompt: `${specialist.systemPrompt}${upgradeClause}`,
-    upgradeLog: [
-      {
-        fromVersion: specialist.version,
-        toVersion: nextVersion,
-        reason: notes,
-        changes: changesDesc,
-        at: new Date().toISOString(),
-      },
-      ...specialist.upgradeLog,
-    ],
+  return applyUpgradeResult(
+    repo,
+    specialist,
+    updatedAttempt,
+    input,
+    {
+      systemPrompt: nextPrompt,
+      allowedCapabilities: addAllowed.length
+        ? dedupeMergeList(specialist.allowedCapabilities, addAllowed)
+        : undefined,
+      forbiddenCapabilities: addForbidden.length
+        ? dedupeMergeList(specialist.forbiddenCapabilities, addForbidden)
+        : undefined,
+      upgradeSummary: `已提炼 ${uniqueRules.length} 条关键改进准则并重写系统提示词`,
+    },
+    vault,
+  );
+}
+
+/**
+ * AI-assisted upgrade on `reject_and_upgrade`: analyzes the failed attempt, reviewer feedback,
+ * chief evaluation, and any strong peer answers to rewrite a clean, concise systemPrompt + rules
+ * (strictly eliminating v1/v2 version noise). Falls back cleanly to deterministic distillation.
+ */
+export async function decideSpecialistInterviewSmart(
+  repo: IGuildRepository,
+  engines: EngineRegistry,
+  specialistId: string,
+  input: InterviewDecisionInput,
+  vault?: ArchiveVault,
+): Promise<{
+  ok: boolean;
+  specialist?: SpecialistProfile;
+  upgraded?: boolean;
+  upgradeSummary?: string;
+  correction?: CorrectionInboxItem;
+  error?: string;
+}> {
+  if (input.decision !== 'reject_and_upgrade' || input.dryRun) {
+    return decideSpecialistInterview(repo, specialistId, input, vault);
+  }
+
+  const specialist = repo.getSpecialist(specialistId);
+  if (!specialist) return { ok: false, error: `未找到专家 ${specialistId}` };
+
+  const updatedAttempt = repo.updateInterviewAttempt(input.attemptId, {
+    score: input.score,
+    reviewerNotes: input.reviewerNotes,
+    verdict: 'fail',
   });
 
-  if (updated) {
-    if (updatedAttempt) vault?.exportInterviewTranscript(updated, updatedAttempt);
-    vault?.exportSpecialistManual(updated, retrieveTopLessons(repo, updated.id, 50));
+  // Collect best peer attempt (e.g., from recent N-engine PK) for high-quality reference if available
+  const peerBest = specialist.interviewHistory
+    .filter((a) => a.id !== input.attemptId && a.response.trim().length > 80)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+
+  try {
+    const resolved = await engines.resolveExecutionEngine('primary', repo);
+    const basePrompt = stripLegacyVersionClauses(specialist.systemPrompt);
+    const evalObj = updatedAttempt?.interviewerEval;
+    const analysisPrompt = [
+      '你是角色提示词精炼师。当前角色在面试中未通过，请你分析问题并提炼优质做法，直接重写出一份更强、更简洁的系统提示词与补充规则。',
+      '硬性要求：',
+      '1. 绝对禁止在提示词中出现「v1」「v2」「上一任候选人」「被淘汰」等版本历史废话；',
+      '2. systemPrompt 控制在 100-220 字以内，用 3-5 条清晰编号指令直接规定工作方法、关键边界与输出标准；',
+      '3. 可选提炼 0-2 条新的优质允许职责（addAllowed，每条 ≤ 22 字）和 0-2 条新的避坑红线（addForbidden，每条 ≤ 22 字）；',
+      '4. upgradeSummary 用 1 句话（≤ 40 字）总结本次提炼升级的核心改进点。',
+      `角色岗位：${specialist.name}（${specialist.roleTitle}）`,
+      `当前系统提示词：\n${basePrompt}`,
+      `老板复盘意见（评分 ${input.score}/100）：${input.reviewerNotes.trim() || '未达标，需提升可执行深度与边界意识'}`,
+      evalObj
+        ? `主考官初评：亮点=${evalObj.strengths.join('；')}｜硬伤=${evalObj.flaws.join('；')}｜建议=${evalObj.upgradeAdvice}`
+        : '',
+      updatedAttempt ? `本次面试作答摘要：\n${updatedAttempt.response.slice(0, 2200)}` : '',
+      peerBest ? `同岗位优秀参考作答摘要（${peerBest.engine}）：\n${peerBest.response.slice(0, 1500)}` : '',
+      '严格只输出单个 JSON 对象：',
+      '{"systemPrompt":"重写后的精炼系统提示词","addAllowed":["优质做法"],"addForbidden":["避坑红线"],"upgradeSummary":"一句话升级总结"}',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const res = await engines.execute(
+      {
+        engine: resolved.engine,
+        model: resolved.config.defaultModel || 'default',
+        effort: 'medium',
+        sandbox: 'read-only',
+        prompt: analysisPrompt,
+        cwd: input.cwd || repo.paths.projectRoot,
+      },
+      {},
+      resolved.config,
+    );
+
+    const parsed = extractJsonBlock(res.stdout);
+    const rewrittenPrompt = typeof parsed?.systemPrompt === 'string' ? parsed.systemPrompt.trim() : '';
+    if (rewrittenPrompt.length >= 20) {
+      const addAllowed = Array.isArray(parsed?.addAllowed)
+        ? parsed.addAllowed.map(String).filter(Boolean).slice(0, 2)
+        : [];
+      const addForbidden = Array.isArray(parsed?.addForbidden)
+        ? parsed.addForbidden.map(String).filter(Boolean).slice(0, 2)
+        : [];
+      const upgradeSummary =
+        typeof parsed?.upgradeSummary === 'string' && parsed.upgradeSummary.trim()
+          ? parsed.upgradeSummary.trim()
+          : '已结合面试复盘提炼优质准则并重写系统提示词';
+
+      return applyUpgradeResult(
+        repo,
+        specialist,
+        updatedAttempt,
+        input,
+        {
+          systemPrompt: stripLegacyVersionClauses(rewrittenPrompt),
+          allowedCapabilities: addAllowed.length
+            ? dedupeMergeList(specialist.allowedCapabilities, addAllowed)
+            : undefined,
+          forbiddenCapabilities: addForbidden.length
+            ? dedupeMergeList(specialist.forbiddenCapabilities, addForbidden)
+            : undefined,
+          upgradeSummary,
+        },
+        vault,
+      );
+    }
+  } catch {
+    // Fall back cleanly to deterministic distillation
   }
 
-  let correction: CorrectionInboxItem | undefined;
-  if (notes.length >= 4) {
-    correction = enqueueCorrection(repo, {
-      specialistId: specialist.id,
-      source: 'interview_reject',
-      sourceRefId: input.attemptId,
-      rawFeedback: notes,
-      contextExcerpt: `面试评分 ${input.score}/100，淘汰 v${specialist.version} 升级至 v${nextVersion}`,
-    });
-  }
-
-  return { ok: true, specialist: updated, upgraded: true, correction };
+  return decideSpecialistInterview(repo, specialistId, input, vault);
 }
 
 function extractJsonBlock(raw: string): Record<string, unknown> | null {

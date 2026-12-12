@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DagWorkflow } from '../shared/types.js';
 import {
@@ -38,6 +39,10 @@ import { EngineRegistry } from '../server/engines/registry.js';
 import { splitThinkingAndAnswer } from '../server/engines/thinkingParser.js';
 import type { IEngineAdapter } from '../server/engines/types.js';
 import { ArchiveVault } from '../server/storage/archiveVault.js';
+import {
+  CHIEF_INTERVIEWER_SYSTEM_PROMPT,
+  isLegacyChiefInterviewerPrompt,
+} from '../server/storage/builtinPrompts.js';
 import { migrateLegacyJsonIfNeeded } from '../server/storage/migrateFromJson.js';
 import { SqliteGuildRepository } from '../server/storage/sqliteRepository.js';
 import { prepareStreamingMarkdown } from '../src/utils/markdown.js';
@@ -173,9 +178,11 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
 
     const chief = repo.getSpecialist('chief-interviewer');
     expect(chief).toBeDefined();
-    expect(chief?.personaName).toBe('严衡 · 吏部考功郎');
+    expect(chief?.personaName).toBe('首席面试官');
     expect(chief?.hireStatus).toBe('hired');
     expect(chief?.isMetaInterviewer).toBe(true);
+    expect(chief?.systemPrompt).toBe(CHIEF_INTERVIEWER_SYSTEM_PROMPT);
+    expect(chief?.systemPrompt).not.toMatch(/\[v\d+\s*面试淘汰升级强化指令\]/);
 
     // Built-in AI engines (antigravity/codex/ocr) are removed; only system deterministic remains
     const deviceEngines = repo.listDeviceEngines();
@@ -193,6 +200,48 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
     expect(repo.deleteSpecialist('chief-interviewer')).toBe(true);
     expect(repo.getSpecialist('chief-interviewer')).toBeUndefined();
     repo.close();
+  });
+
+  it('migrates legacy or v2/v3 polluted chief-interviewer systemPrompt cleanly while preserving custom prompts', () => {
+    const pollutedPrompt = [
+      '你是全行业首席专家面试官（曾任一线大厂技术委员会与产品评审委员会主考官）。你的职责是帮老板把好「用人关」。',
+      '',
+      '[v2 面试淘汰升级强化指令] 上一任候选人（v1）因「深度或边界严谨度未达行业专家预期」被淘汰。',
+      '',
+      '[v3 面试淘汰升级强化指令] 上一任候选人（v2）因「深度或边界严谨度未达行业专家预期」被淘汰。',
+    ].join('\n');
+
+    expect(isLegacyChiefInterviewerPrompt(pollutedPrompt)).toBe(true);
+    expect(isLegacyChiefInterviewerPrompt(CHIEF_INTERVIEWER_SYSTEM_PROMPT)).toBe(false);
+    expect(isLegacyChiefInterviewerPrompt('这是老板自定义的专业面试官提示词')).toBe(false);
+
+    // 1. Polluted existing DB gets auto-upgraded on reopen
+    const { repo, dir } = createIsolatedEnv({ withSampleFixtures: false });
+    const dbPath = repo.paths.dbPath;
+    repo.updateSpecialist('chief-interviewer', { systemPrompt: pollutedPrompt });
+    repo.close();
+
+    const rawDb = new DatabaseSync(dbPath);
+    rawDb.exec("DELETE FROM schema_migrations WHERE id = 'schema_v3_6_chief_interviewer_prompt';");
+    rawDb.close();
+
+    const reopened = new SqliteGuildRepository(dir);
+    const upgradedChief = reopened.getSpecialist('chief-interviewer');
+    expect(upgradedChief?.systemPrompt).toBe(CHIEF_INTERVIEWER_SYSTEM_PROMPT);
+    expect(upgradedChief?.systemPrompt).not.toMatch(/\[v\d+\s*面试淘汰升级强化指令\]/);
+
+    // 2. Custom user-authored prompt is NOT overwritten by migration
+    const customPrompt = '这是老板完全自定义的行业面试官指令，不可覆盖。';
+    reopened.updateSpecialist('chief-interviewer', { systemPrompt: customPrompt });
+    reopened.close();
+
+    const rawDb2 = new DatabaseSync(dbPath);
+    rawDb2.exec("DELETE FROM schema_migrations WHERE id = 'schema_v3_6_chief_interviewer_prompt';");
+    rawDb2.close();
+
+    const reopened2 = new SqliteGuildRepository(dir);
+    expect(reopened2.getSpecialist('chief-interviewer')?.systemPrompt).toBe(customPrompt);
+    reopened2.close();
   });
 
   it('enforces 3-stage correction flow: draft lessons are NEVER injected into retrieveTopLessons until explicitly activated', () => {
@@ -398,11 +447,12 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
       repo,
       engines,
       'architect',
-      { engineA: 'antigravity', engineB: 'codex', dryRun: true },
+      { engines: ['antigravity', 'codex', 'ocr'], dryRun: true },
       vault,
     );
     expect(pk.ok).toBe(true);
-    expect(repo.listInterviewAttempts('architect').length).toBeGreaterThanOrEqual(3);
+    expect(pk.attempts).toHaveLength(3);
+    expect(repo.listInterviewAttempts('architect').length).toBeGreaterThanOrEqual(4);
 
     const evalRes = await evaluateAttemptWithChief(
       repo,
@@ -427,6 +477,8 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
     );
     expect(dec.ok).toBe(true);
     expect(dec.upgraded).toBe(true);
+    expect(dec.specialist?.systemPrompt).not.toMatch(/v\d+\s*面试淘汰升级强化指令|上一任候选人/);
+    expect(dec.specialist?.systemPrompt).toContain('缺少分布式锁超时与脏数据恢复边界');
     expect(dec.correction?.status).toBe('pending');
     // Verify rejection did NOT silently pollute active L1 lessons!
     expect(retrieveTopLessons(repo, 'architect', 50).length).toBe(beforeLessons);

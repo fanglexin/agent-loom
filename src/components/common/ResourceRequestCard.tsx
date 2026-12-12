@@ -1,5 +1,6 @@
 import { defineComponent, reactive, ref, watch } from 'vue';
 import type { ResourceRequestPayload } from '../../../shared/types';
+import { tx } from '../../i18n';
 
 export const ResourceRequestCard = defineComponent({
   name: 'ResourceRequestCard',
@@ -33,7 +34,9 @@ export const ResourceRequestCard = defineComponent({
       return (
         <div class="resource-request-card">
           <div class="rr-head">
-            <span class="pill pill-checkpoint">🙋 专家请求补充外部资源</span>
+            <span class="pill pill-checkpoint">
+              {tx('🙋 专家请求补充外部资源', '🙋 Specialist requests external resources')}
+            </span>
             <span style="font-size:12px;color:var(--text-secondary);">{req.reason}</span>
           </div>
 
@@ -41,7 +44,8 @@ export const ResourceRequestCard = defineComponent({
             {req.items.map((item) => (
               <label key={item.key} class="field-mini">
                 <span>
-                  {item.label} {item.required ? <em style="color:var(--danger);">*</em> : '（可选）'}
+                  {item.label}{' '}
+                  {item.required ? <em style="color:var(--danger);">*</em> : tx('（可选）', '(optional)')}
                 </span>
                 {item.type === 'textarea' ? (
                   <textarea
@@ -70,7 +74,7 @@ export const ResourceRequestCard = defineComponent({
                       checked={Boolean(values[item.key])}
                       onChange={(e) => (values[item.key] = (e.target as HTMLInputElement).checked)}
                     />
-                    <span>{item.hint || '是'}</span>
+                    <span>{item.hint || tx('是', 'Yes')}</span>
                   </label>
                 ) : (
                   <input
@@ -85,11 +89,11 @@ export const ResourceRequestCard = defineComponent({
             ))}
 
             <label class="field-mini">
-              <span>附加说明（可选）</span>
+              <span>{tx('附加说明（可选）', 'Additional notes (optional)')}</span>
               <input
                 class="input"
                 value={extraNote.value}
-                placeholder="如有额外背景或限制，可附带一句"
+                placeholder={tx('如有额外背景或限制，可附带一句', 'Add any extra context or constraints')}
                 onInput={(e) => (extraNote.value = (e.target as HTMLInputElement).value)}
               />
             </label>
@@ -97,16 +101,18 @@ export const ResourceRequestCard = defineComponent({
 
           <div class="rr-actions">
             <button class="btn btn-sm btn-primary" disabled={props.busy} onClick={handleSubmit}>
-              {props.busy ? '提交续跑中…' : '📦 提交资源并继续产出'}
+              {props.busy
+                ? tx('提交续跑中…', 'Submitting & resuming…')
+                : tx('📦 提交资源并继续产出', '📦 Submit & Continue')}
             </button>
             {req.canProceedWithAssumptions && (
               <button
                 class="btn btn-sm"
                 disabled={props.busy}
-                title={req.defaultAssumption || '使用专家默认假设完成'}
+                title={req.defaultAssumption || tx('使用专家默认假设完成', 'Proceed using default assumptions')}
                 onClick={() => emit('assume', { note: extraNote.value.trim() })}
               >
-                按默认假设直接做完
+                {tx('按默认假设直接做完', 'Continue with Defaults')}
               </button>
             )}
           </div>

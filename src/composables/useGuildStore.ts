@@ -24,6 +24,7 @@ import { specialistsApi } from '../api/specialistsApi';
 import { systemApi } from '../api/systemApi';
 import { workflowsApi } from '../api/workflowsApi';
 import { resolveApiUrl } from '../utils/nativeBridge';
+import { t, tx } from '../i18n';
 
 export type GuildTab = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
 
@@ -200,7 +201,13 @@ export function connectGuildEvents(): void {
 
   eventSource.addEventListener('node:peer_rejected', (e) => {
     const { entry } = JSON.parse((e as MessageEvent).data) as { entry: { fromLabel: string; reason: string } };
-    showToast(`↩ 专家互审打回：「${entry.fromLabel}」打回上游返工（${entry.reason.slice(0, 40)}）`, 4500);
+    showToast(
+      tx(
+        `↩ 专家互审打回：「${entry.fromLabel}」打回上游返工（${entry.reason.slice(0, 40)}）`,
+        `↩ Peer review rejected: "${entry.fromLabel}" sent work back upstream (${entry.reason.slice(0, 40)})`,
+      ),
+      4500,
+    );
   });
 
   eventSource.addEventListener('run:waiting_approval', (e) => {
@@ -209,8 +216,8 @@ export function connectGuildEvents(): void {
     const label = run.nodes[run.pendingApprovalNodeId || '']?.label || '';
     showToast(
       run.status === 'waiting_input'
-        ? `🙋 「${label}」需要你补充外部资源`
-        : `⚑ 关键节点「${label}」等待你的审校与放行`,
+        ? tx(`🙋 「${label}」需要你补充外部资源`, `🙋 "${label}" needs external resources from you`)
+        : tx(`⚑ 关键节点「${label}」等待你的审校与放行`, `⚑ Checkpoint "${label}" is awaiting your approval`),
       4500,
     );
   });
@@ -225,7 +232,13 @@ export function connectGuildEvents(): void {
   eventSource.addEventListener('schedule:triggered', (e) => {
     const { schedule } = JSON.parse((e as MessageEvent).data) as { schedule: WorkflowSchedule };
     void refreshSchedules();
-    showToast(`⏰ 定时任务「${schedule.name}」已自动触发执行`, 4000);
+    showToast(
+      tx(
+        `⏰ 定时任务「${schedule.name}」已自动触发执行`,
+        `⏰ Scheduled task "${schedule.name}" triggered automatically`,
+      ),
+      4000,
+    );
   });
 
   eventSource.addEventListener('correction:created', (e) => {
@@ -420,8 +433,8 @@ export function useGuildStore() {
   function formatEngineLabel(engineId?: string | null): string {
     if (!engineId || engineId === 'primary') {
       return primaryEngine.value
-        ? `跟随主 Agent · ${primaryEngine.value.displayName}`
-        : '跟随主 Agent';
+        ? tx(`跟随主 Agent · ${primaryEngine.value.displayName}`, `Follow Primary · ${primaryEngine.value.displayName}`)
+        : t('common.followPrimary');
     }
     const found = (toolchain.value?.engines || []).find((e) => e.engine === engineId);
     return found ? found.displayName : engineId;
@@ -431,7 +444,8 @@ export function useGuildStore() {
     const res = await systemApi.setPrimaryEngine(engineId);
     toolchain.value = res.toolchain;
     const found = res.toolchain.engines.find((e) => e.engine === engineId);
-    showToast(`已将「${found?.displayName || engineId}」设为全局主 Agent`);
+    const name = found?.displayName || engineId;
+    showToast(tx(`已将「${name}」设为全局主 Agent`, `Set "${name}" as the global Primary Agent`));
   }
 
   function openWorkflowDetail(
@@ -482,7 +496,7 @@ export function useGuildStore() {
   async function addSpecialistToActiveWorkflow(sp: SpecialistProfile): Promise<void> {
     const wf = activeWorkflow.value;
     if (!wf) {
-      showToast('请先在任务流程页创建一个流程');
+      showToast(tx('请先在任务流程页创建一个流程', 'Please create a workflow in the Workflows tab first'));
       return;
     }
     const maxX = wf.nodes.reduce((m, n) => Math.max(m, n.position.x), 240);
@@ -507,7 +521,12 @@ export function useGuildStore() {
     const saved = await workflowsApi.save(wf.id, nextWf);
     workflows.value = workflows.value.map((w) => (w.id === saved.id ? saved : w));
     openWorkflowDetail(saved.id, nodeId);
-    showToast(`已将「${sp.personaName || sp.name}」加入流程「${wf.name}」`);
+    showToast(
+      tx(
+        `已将「${sp.personaName || sp.name}」加入流程「${wf.name}」`,
+        `Added "${sp.personaName || sp.name}" to workflow "${wf.name}"`,
+      ),
+    );
   }
 
   return {

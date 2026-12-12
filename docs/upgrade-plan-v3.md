@@ -2,7 +2,7 @@
 
 - 状态：**方案对齐中（待确认后实施）**
 - 日期：2026-12-04
-- 目标工程：`d:\edgeros\agent-guild`
+- 目标工程：项目根目录
 
 ---
 
@@ -45,7 +45,7 @@
 - **人物标识**：专属色块头像徽章 + 拟人化姓名/代号（可编辑，如 `陆锋 · 红队主审专家`、`苏白 · UI 工艺设计师`、`林砚 · 大厂调研专家`）+ 岗位头衔 + 性格/专攻侧重标签（如 `冷静毒舌 · 并发与数据安全`、`大厂克制美学 · 交互细节控`）。
 - **上任与战绩条**：上任状态（`已上任 / 试用期 / 待面试`）· 候选版本 `v1/v2` · 面试最高分 · 已面试次数 · 已注入生效经验数。
 - **底座与权限**：挂载引擎（`Antigravity` / `Codex` / `OCR`）· 模型 · 推理深度 · 沙箱权限（`🔒 只读顾问` vs `✏️ 可写代码`）。
-- **随身装备的 Skills（本机真实技能）**：以装备胶囊列出该专家当前绑定的 Skills（如 `emil-design-eng`、`break-ui`、`fix-layout-shift`、`acohub-auto-e2e`）。
+- **随身装备的 Skills（本机真实技能）**：以装备胶囊列出该专家当前绑定的 Skills（如 `emil-design-eng`、`break-ui`、`fix-layout-shift`）。
 - **工作边界（左右双栏）**：左栏「我负责什么（放权清单）」、右栏「我绝不越界（硬性禁区）」+ 大厂大用户量标杆策略。
 
 #### 2.2 在线编辑与 Skill 真实注入
@@ -242,7 +242,7 @@ export interface IEngineAdapter {
 采用 **「SQLite WAL 结构化主库 + 人类可读永久文件目录」** 双存储模式，统一收口在 `IGuildRepository` 抽象接口下，确保所有平台业务数据与用户归档内容**永久保存、并发安全、随时可读可迁移**：
 
 ```text
-d:\edgeros\agent-guild\
+./
 ├── server/storage/
 │   ├── repository.ts            # ★ IGuildRepository 统一仓储契约（领域层只依赖接口）
 │   ├── schema.sql               # SQLite 建表 DDL（外键 + 索引 + FTS5 全文检索 + schema_migrations）
