@@ -10,7 +10,7 @@ import { SqliteGuildRepository } from '../server/storage/sqliteRepository.js';
 const tempDirs: string[] = [];
 
 function createTempRepo(): { dataDir: string; repo: SqliteGuildRepository } {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worthyhall-builtin-roles-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentloom-builtin-roles-'));
   tempDirs.push(dataDir);
   const repo = new SqliteGuildRepository(dataDir);
   return { dataDir, repo };

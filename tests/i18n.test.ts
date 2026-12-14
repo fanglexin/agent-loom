@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const storageKey = 'worthyhall.locale.v1';
+const storageKey = 'agentloom.locale.v1';
 
 async function loadI18n(languages: string[], saved?: string) {
   const storage = new Map<string, string>();

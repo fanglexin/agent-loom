@@ -106,7 +106,7 @@ export class BotService {
       try {
         await this.connectChannel(ch.id);
       } catch (err) {
-        console.warn(`[worthyhall] Failed to auto-connect bot channel ${ch.name}:`, err);
+        console.warn(`[agentloom] Failed to auto-connect bot channel ${ch.name}:`, err);
       }
     }
   }
@@ -522,7 +522,7 @@ export class BotService {
         lines.push(...extraHired.map((s) => `- **${s.personaName || s.name}**（${s.roleTitle}）`));
       }
       if (lines.length === 0) {
-        lines.push('当前尚未雇佣任何专家角色，请先在 WorthyHall「角色管理」中创建或雇佣角色。');
+        lines.push('当前尚未雇佣任何专家角色，请先在 AgentLoom「角色管理」中创建或雇佣角色。');
       } else if (room.chatType === 'p2p') {
         lines.push('\n💡 发送 `/use 角色名` 或 `/切换 角色名` 即可切换当前对话专家。');
       }
@@ -548,7 +548,7 @@ export class BotService {
       await adapter?.sendCard({
         chatId: room.chatId,
         replyToMsgId: msg.platformMsgId,
-        title: '📊 WorthyHall 工作台状态',
+        title: '📊 AgentLoom 工作台状态',
         template: 'turquoise',
         markdown: [
           `- **会话类型**：${room.chatType === 'p2p' ? '1v1 私聊' : '群聊'}`,
@@ -607,7 +607,7 @@ export class BotService {
       if (msg.chatType === 'p2p' || msg.mentions.length > 0) {
         await adapter?.sendText(
           room.chatId,
-          '当前会话尚未绑定任何专家角色，请先在 WorthyHall「机器人 → 会话与角色」中拉入角色。',
+          '当前会话尚未绑定任何专家角色，请先在 AgentLoom「机器人 → 会话与角色」中拉入角色。',
           msg.platformMsgId,
         );
       }

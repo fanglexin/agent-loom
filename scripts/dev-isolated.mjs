@@ -18,7 +18,7 @@ if (fresh && fs.existsSync(isolatedDataDir)) {
 }
 
 fs.mkdirSync(isolatedDataDir, { recursive: true });
-console.log(`[dev-isolated] Using isolated WORTHYHALL_DATA_DIR=${isolatedDataDir}`);
+console.log(`[dev-isolated] Using isolated AGENTLOOM_DATA_DIR=${isolatedDataDir}`);
 
 const targetScript = desktop ? 'desktop:dev' : 'dev';
 const cargoBin = path.join(process.env.USERPROFILE || process.env.HOME || '', '.cargo', 'bin');
@@ -33,6 +33,7 @@ const child = spawn(`pnpm ${targetScript}`, {
   env: {
     ...process.env,
     PATH: nextPath,
+    AGENTLOOM_DATA_DIR: isolatedDataDir,
     WORTHYHALL_DATA_DIR: isolatedDataDir,
     AGENT_GUILD_DATA_DIR: isolatedDataDir,
     ...(desktop && !process.env.RUSTUP_TOOLCHAIN

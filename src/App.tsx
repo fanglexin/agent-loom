@@ -225,7 +225,7 @@ export default defineComponent({
                     onClick={() => selectTab('workflow')}
                   >
                     <BrandLogo size={22} />
-                    <span class="wh-brand-name">WorthyHall</span>
+                    <span class="wh-brand-name">AgentLoom</span>
                   </button>
                 </div>
 
@@ -304,7 +304,7 @@ export default defineComponent({
                         onClick={() => selectTab('workflow')}
                       >
                         <BrandLogo size={20} />
-                        <span class="wh-brand-name">WorthyHall</span>
+                        <span class="wh-brand-name">AgentLoom</span>
                       </button>
                     </div>
                     <nav class="wh-topbar-nav" aria-label={t('nav.mainAria')}>

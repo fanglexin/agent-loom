@@ -114,7 +114,7 @@ export async function previewInterviewSynthesis(
     .join('\n\n---\n\n');
 
   const prompt = [
-    '你是 WorthyHall 的治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并晋升/孵化出下一代更强的角色配置。命名请使用简洁直观的现代专业岗位名称，避免古风官职或空泛头衔。',
+    '你是 AgentLoom 的治理与 Prompt 架构师。用户希望基于选中的面试样本和修改意见，总结优化并晋升/孵化出下一代更强的角色配置。命名请使用简洁直观的现代专业岗位名称，避免古风官职或空泛头衔。',
     `基础专家：${primarySp.personaName || primarySp.name}（${primarySp.roleTitle}）`,
     `原有 System Prompt：\n${primarySp.systemPrompt}`,
     `用户的融合/改进要求：${instruction}`,

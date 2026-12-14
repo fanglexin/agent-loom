@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 const _pathsFile = fileURLToPath(import.meta.url);
 const _pathsDir = path.dirname(_pathsFile);
 
-const envProjectRoot = process.env.WORTHYHALL_ROOT || process.env.AGENT_GUILD_ROOT;
+const envProjectRoot =
+  process.env.AGENTLOOM_ROOT || process.env.WORTHYHALL_ROOT || process.env.AGENT_GUILD_ROOT;
 export const PROJECT_ROOT = envProjectRoot
   ? path.resolve(envProjectRoot)
   : path.resolve(_pathsDir, '../..');
@@ -26,6 +27,7 @@ export interface GuildPaths {
 export function resolveGuildPaths(customDataDir?: string): GuildPaths {
   const dataDir = path.resolve(
     customDataDir ||
+      process.env.AGENTLOOM_DATA_DIR ||
       process.env.WORTHYHALL_DATA_DIR ||
       process.env.AGENT_GUILD_DATA_DIR ||
       path.join(PROJECT_ROOT, 'data'),

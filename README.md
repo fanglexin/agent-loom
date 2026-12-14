@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="public/logo.svg" width="96" alt="WorthyHall">
+<img src="public/logo.svg" width="96" alt="AgentLoom">
 
-# WorthyHall
+# AgentLoom
 
 ### All your AI agents, one local studio. Orchestrated, reviewed, evolving.
 
@@ -16,9 +16,9 @@ Every artifact, handoff, and correction stays on your machine — searchable, in
 
 <br>
 
-## Is WorthyHall for you?
+## Is AgentLoom for you?
 
-Jumping between separate AI CLIs and chat windows means copying context by hand, losing track of who owns what, shipping unreviewed output, and repeating the same corrections every week. WorthyHall (集贤) puts all of that into one local-first multi-agent studio:
+Jumping between separate AI CLIs and chat windows means copying context by hand, losing track of who owns what, shipping unreviewed output, and repeating the same corrections every week. AgentLoom puts all of that into one local-first multi-agent studio:
 
 - **Unify every local CLI, model server, and API key**: auto-discover installed coding agents (Claude Code, Codex, Gemini CLI, Antigravity, Pi, OpenCode, Aider…) alongside local servers (Ollama, LM Studio, vLLM) and cloud APIs, then assign any engine to any specialist.
 - **Orchestrate specialists on a visual canvas**: connect roles into DAG workflows with approval gates, structured `<resource_request>` forms, and automatic peer-reject rework loops (`<peer_reject>`) with circuit breakers.
@@ -29,7 +29,7 @@ It's for you if you coordinate multiple AI roles or coding agents on real reposi
 
 Runs locally as a **Web Studio** (`http://127.0.0.1:4310`) or a **Tauri 2 Desktop App** on Windows, macOS, and Linux.
 
-![WorthyHall workflow editor showing parallel frontend and backend roles feeding a release review checkpoint](docs/images/workflow-studio.png)
+![AgentLoom Workflow Studio editor showing node orchestration, connection toggles, and task launch configuration](docs/images/workflow-studio.png)
 
 ## Quick start
 
@@ -40,7 +40,7 @@ pnpm install
 pnpm dev
 ```
 
-<sub>`pnpm dev` starts the local Runner API on `http://127.0.0.1:4310` and the Vue 3 Studio on `http://127.0.0.1:4311`. For production mode, run `pnpm build && pnpm start` and open `http://127.0.0.1:4310`. To run the native Tauri 2 desktop app (requires Rust toolchain), use `pnpm desktop:dev` or `pnpm desktop:build`. Local data defaults to `./data/` and can be relocated via `WORTHYHALL_DATA_DIR`.</sub>
+<sub>`pnpm dev` starts the local Runner API on `http://127.0.0.1:4310` and the Vue 3 Studio on `http://127.0.0.1:4311`. For production mode, run `pnpm build && pnpm start` and open `http://127.0.0.1:4310`. To run the native Tauri 2 desktop app (requires Rust toolchain), use `pnpm desktop:dev` or `pnpm desktop:build`. Local data defaults to `./data/` and can be relocated via `AGENTLOOM_DATA_DIR`.</sub>
 
 **2 · Connect your agents.** Open **Agent Hub** (`Agent 接入`) and click **Scan** to auto-discover installed local CLIs, running local model servers, and environment API keys — or pick a provider preset and paste a key. Set a **Primary Agent** for AI-assisted role/workflow generation.
 
@@ -56,7 +56,7 @@ pnpm build         # Production frontend bundle
 
 ## Supported agents & models
 
-WorthyHall decouples **specialist roles** from **execution engines**. Connect once in **Agent Hub**, test live connectivity, fetch available models, and bind any engine to any specialist.
+AgentLoom decouples **specialist roles** from **execution engines**. Connect once in **Agent Hub**, test live connectivity, fetch available models, and bind any engine to any specialist.
 
 <table>
 <tr><td>
@@ -103,7 +103,7 @@ Design multi-specialist pipelines on a **Vue Flow** canvas with a fixed **Requir
 
 | | |
 | :-- | :-- |
-| **AI workflow composer** | Describe your goal in plain language; WorthyHall matches existing specialists, proposes missing roles, and auto-layouts a runnable DAG (`dagre`) |
+| **AI workflow composer** | Describe your goal in plain language; AgentLoom matches existing specialists, proposes missing roles, and auto-layouts a runnable DAG (`dagre`) |
 | **Dual-audience contract** | Every specialist produces both a user-facing deliverable and a structured `<handoff>` brief for downstream nodes |
 | **Human-in-the-loop review** | Toggle approval gates on any node. Edit deliverables directly or ask AI to refine them from your inline notes — the original is preserved as `.raw.md` and your finalized version as `.md` |
 | **Peer-reject rework loops** | Mark any edge as a dashed rework loop (`loop_on_fail`). When a reviewer outputs `<peer_reject>`, the upstream node automatically re-runs with the fix list and trips a circuit breaker after `maxRejectLoops` for human arbitration |
@@ -125,7 +125,9 @@ Run multiple tasks in parallel without stepping on each other's workspace, and l
 
 Specialists are first-class personas decoupled from underlying engines — create roles before choosing an engine, clone variants (`A@Codex` vs `A@Claude`), and delete roles without touching device engine configs.
 
-- **One-sentence role creation**: describe a role once; WorthyHall drafts its persona, specialty tags, matched local Skills, dual-audience deliverable contract, and first trap interview question.
+- **8 ready-to-use built-in general roles**: ships with Product Manager, System Architect, Backend Engineer, Frontend Engineer, UI/UX Designer, QA Engineer, Code & Security Reviewer, and DevOps Engineer — all pre-hired with role-appropriate sandboxes (`read-only` vs `workspace-write`) and **freely deletable** via a one-time seed migration (deleted built-ins stay deleted across restarts).
+- **Low-context injection (`native` mode)**: built-in general roles default to `native` prompt mode, stripping heavy contract and XML boilerplate and keeping each role's system prompt ultra-lean so your repository code and task context get the token budget.
+- **One-sentence role creation**: describe a role once; AgentLoom drafts its persona, specialty tags, matched local Skills, dual-audience deliverable contract, and first trap interview question.
 - **Slide-over direct consult (`💬`)**: open a full-width or side drawer from anywhere to chat directly with any specialist against a chosen local repository (`cwd`, read-only or workspace-write).
 - **One-click promotion**: turn any consultation reply into a formal workflow run (**Promote to Workflow**) or send a correction straight to the evolution inbox.
 
@@ -160,7 +162,7 @@ Every manual edit, consultation correction, or peer rejection feeds a discipline
 
 - **Recurring schedules**: configure daily, weekly, or interval local cron triggers for any workflow, with built-in anti-reentrancy mutex locks and optional auto-pause at critical approval gates.
 - **Native directory picker**: pick local repository paths using the OS native folder dialog (via Tauri 2 or Windows native bridge) with recent-directory memory.
-- **Primary engine with fallback**: pick one default Primary Agent for meta-tasks (role/workflow generation, task decomposition); if it's offline, WorthyHall falls back cleanly to the next healthy engine.
+- **Primary engine with fallback**: pick one default Primary Agent for meta-tasks (role/workflow generation, task decomposition); if it's offline, AgentLoom falls back cleanly to the next healthy engine.
 - **Live thinking & trace stream**: real-time parsing of native reasoning blocks, `<think>…</think>` tags, tool calls, and elapsed timing across all streaming adapters.
 
 ## Documentation
@@ -178,9 +180,9 @@ Every manual edit, consultation correction, or peer rejection feeds a discipline
 
 ## Local data & privacy
 
-WorthyHall runs **100% locally** on your machine (`127.0.0.1:4310`) with zero telemetry or cloud accounts of its own:
+AgentLoom runs **100% locally** on your machine (`127.0.0.1:4310`) with zero telemetry or cloud accounts of its own:
 
-- **Your data stays on disk**: structured records live in `data/db/` (SQLite WAL + FTS5) and human-readable deliverables, consultations, and `.raw.md` originals live in `data/archives/`. Both are Git-ignored and relocatable via `WORTHYHALL_DATA_DIR` (also compatible with `AGENT_GUILD_DATA_DIR`).
+- **Your data stays on disk**: structured records live in `data/db/` (SQLite WAL + FTS5) and human-readable deliverables, consultations, and `.raw.md` originals live in `data/archives/`. Both are Git-ignored and relocatable via `AGENTLOOM_DATA_DIR` (also compatible with `AGENT_GUILD_DATA_DIR`).
 - **API keys stay server-side**: configured keys are sanitized out of client responses (`sanitizeDeviceConfigForClient`) and never echoed back to the browser.
 - **Direct to your chosen engines**: prompts, repository context, and files are sent only to the local CLIs, local model servers, or API providers you explicitly configure and invoke.
 

@@ -89,8 +89,8 @@ export const STYLE_PRESETS: StylePresetMeta[] = [
   },
 ];
 
-const STORAGE_KEY = 'worthyhall.appearance.v2';
-const LEGACY_SIDEBAR_KEY = 'worthyhall.sidebar.v1';
+const STORAGE_KEY = 'agentloom.appearance.v2';
+const LEGACY_SIDEBAR_KEY = 'agentloom.sidebar.v1';
 
 const DEFAULT_PREFS: AppearancePrefs = {
   presetId: 'minimal-light',

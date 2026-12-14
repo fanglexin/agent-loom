@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "WorthyHall",
+  "productName": "AgentLoom",
   "version": "3.2.0",
-  "identifier": "com.worthyhall.studio",
+  "identifier": "com.agentloom.studio",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:4311",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "WorthyHall — 多智能体协作工作台",
+        "title": "AgentLoom — 多智能体协作工作台",
         "width": 1440,
         "height": 900,
         "minWidth": 1080,

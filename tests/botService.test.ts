@@ -148,7 +148,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
     }));
 
     const ch = bots.saveChannel({
-      name: '集贤测试机器人',
+      name: 'AgentLoom 测试机器人',
       appId: 'cli_test_123',
       appSecret: 'secret_abcdef_xyz',
     });
@@ -188,7 +188,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
     });
     const architect = recruited.specialist!;
 
-    const ch = bots.saveChannel({ name: '集贤', appId: 'cli_1', appSecret: 'sec_123456' });
+    const ch = bots.saveChannel({ name: 'AgentLoom', appId: 'cli_1', appSecret: 'sec_123456' });
     await bots.connectChannel(ch.id);
     const adapter = adapters.get(ch.id)!;
 
@@ -201,8 +201,8 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       senderId: 'ou_alice',
       senderType: 'user',
       messageType: 'text',
-      text: '@集贤 @鲁班 请评审订单接口',
-      mentions: [{ name: '集贤' }],
+      text: '@AgentLoom @鲁班 请评审订单接口',
+      mentions: [{ name: 'AgentLoom' }],
     });
 
     expect(capturedRequests.length).toBe(1);
@@ -223,8 +223,8 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       senderId: 'ou_alice',
       senderType: 'user',
       messageType: 'text',
-      text: '@集贤 @鲁班 请评审订单接口',
-      mentions: [{ name: '集贤' }],
+      text: '@AgentLoom @鲁班 请评审订单接口',
+      mentions: [{ name: 'AgentLoom' }],
     });
     expect(capturedRequests.length).toBe(1);
 
@@ -293,7 +293,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       hireStatus: 'hired',
     }).specialist!;
 
-    const ch = bots.saveChannel({ name: '集贤', appId: 'cli_2', appSecret: 'sec_123456' });
+    const ch = bots.saveChannel({ name: 'AgentLoom', appId: 'cli_2', appSecret: 'sec_123456' });
     await bots.connectChannel(ch.id);
     const adapter = adapters.get(ch.id)!;
 
@@ -360,7 +360,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       hireStatus: 'hired',
     }).specialist!;
 
-    const ch = bots.saveChannel({ name: '集贤', appId: 'cli_3', appSecret: 'sec_123456' });
+    const ch = bots.saveChannel({ name: 'AgentLoom', appId: 'cli_3', appSecret: 'sec_123456' });
     await bots.connectChannel(ch.id);
     const adapter = adapters.get(ch.id)!;
 
@@ -402,7 +402,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
 
     const ch = bots.saveChannel({
       platform: 'wecom',
-      name: '集贤企业微信机器人',
+      name: 'AgentLoom 企业微信机器人',
       appId: 'aibot_12345',
       appSecret: 'wecom_secret_987',
     });

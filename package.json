@@ -1,7 +1,7 @@
 {
-  "name": "worthyhall",
+  "name": "agentloom",
   "version": "1.0.0",
-  "description": "WorthyHall (集贤) — Visual Multi-Agent Orchestration Studio with Expert Interview Bench & 4-Tier Autonomous Learning Engine",
+  "description": "AgentLoom — Visual Multi-Agent Orchestration Studio with Expert Interview Bench & 4-Tier Autonomous Learning Engine",
   "private": true,
   "type": "module",
   "scripts": {

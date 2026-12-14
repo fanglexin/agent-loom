@@ -17,7 +17,7 @@ describe('native folder picker', () => {
 
   it('builds a macOS AppleScript Finder folder picker with safe env initialPath and cancel handling', () => {
     const script = buildMacOsFolderPickerScript();
-    expect(script).toContain('WORTHYHALL_PICKER_INIT_DIR');
+    expect(script).toContain('AGENTLOOM_PICKER_INIT_DIR');
     expect(script).toContain('choose folder with prompt');
     expect(script).toContain('POSIX path of chosenFolder');
     expect(script).toContain('on error number -128');
@@ -26,7 +26,7 @@ describe('native folder picker', () => {
   it('builds a Windows PowerShell FolderBrowserDialog fallback script', () => {
     const script = buildWindowsPowerShellFolderPickerScript();
     expect(script).toContain('System.Windows.Forms.FolderBrowserDialog');
-    expect(script).toContain('WORTHYHALL_PICKER_INIT_DIR');
+    expect(script).toContain('AGENTLOOM_PICKER_INIT_DIR');
   });
 
   it('returns false when cancelling with no active picker', () => {

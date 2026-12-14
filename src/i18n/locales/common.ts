@@ -2,8 +2,8 @@ import type { BilingualModule } from '../types';
 
 const zh = {
   // App & Document
-  'app.title': 'WorthyHall — 多智能体协作工作台',
-  'app.brandTitle': 'WorthyHall',
+  'app.title': 'AgentLoom — 多智能体协作工作台',
+  'app.brandTitle': 'AgentLoom',
   'settings.title': '设置',
   'settings.language': '界面语言',
   'settings.systemLanguage': '跟随系统',
@@ -203,8 +203,8 @@ const zh = {
 
 const en: Record<keyof typeof zh, string> = {
   // App & Document
-  'app.title': 'WorthyHall — Multi-Agent Collaboration Studio',
-  'app.brandTitle': 'WorthyHall',
+  'app.title': 'AgentLoom — Multi-Agent Collaboration Studio',
+  'app.brandTitle': 'AgentLoom',
   'settings.title': 'Settings',
   'settings.language': 'Display language',
   'settings.systemLanguage': 'Follow system',

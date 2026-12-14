@@ -83,7 +83,7 @@ export const BotsView = defineComponent({
     const channelModalOpen = ref(false);
     const editingChannelId = ref<string | undefined>(undefined);
     const formPlatform = ref<BotPlatform>('feishu');
-    const formName = ref('集贤飞书机器人');
+    const formName = ref('AgentLoom 飞书机器人');
     const formAppId = ref('');
     const formAppSecret = ref('');
     const savingChannel = ref(false);
@@ -236,7 +236,7 @@ export const BotsView = defineComponent({
       stopWeixinQrPolling();
       editingChannelId.value = undefined;
       formPlatform.value = 'feishu';
-      formName.value = '集贤飞书机器人';
+      formName.value = 'AgentLoom 飞书机器人';
       formAppId.value = '';
       formAppSecret.value = '';
       wxQrId.value = '';
@@ -763,10 +763,10 @@ export const BotsView = defineComponent({
                   if (!editingChannelId.value) {
                     formName.value =
                       v === 'wecom'
-                        ? '集贤企业微信机器人'
+                        ? 'AgentLoom 企业微信机器人'
                         : v === 'weixin'
                           ? '个人微信 (1v1)'
-                          : '集贤飞书机器人';
+                          : 'AgentLoom 飞书机器人';
                   }
                 }}
                 options={[
@@ -833,10 +833,10 @@ export const BotsView = defineComponent({
                 onUpdate:value={(v) => (formName.value = v)}
                 placeholder={
                   formPlatform.value === 'wecom'
-                    ? '例如：集贤企业微信机器人'
+                    ? '例如：AgentLoom 企业微信机器人'
                     : formPlatform.value === 'weixin'
                       ? '例如：个人微信 (1v1)'
-                      : '例如：集贤飞书机器人'
+                      : '例如：AgentLoom 飞书机器人'
                 }
               />
             </div>

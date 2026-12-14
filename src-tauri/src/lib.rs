@@ -36,7 +36,10 @@ impl ManagedRunner {
 }
 
 fn resolve_project_root() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("WORTHYHALL_ROOT").or_else(|_| std::env::var("AGENT_GUILD_ROOT")) {
+    if let Ok(dir) = std::env::var("AGENTLOOM_ROOT")
+        .or_else(|_| std::env::var("WORTHYHALL_ROOT"))
+        .or_else(|_| std::env::var("AGENT_GUILD_ROOT"))
+    {
         let p = PathBuf::from(dir);
         if p.join("package.json").exists() {
             return Some(p);
@@ -59,7 +62,10 @@ fn resolve_project_root() -> Option<PathBuf> {
 }
 
 fn resolve_data_dir(app: Option<&AppHandle>) -> PathBuf {
-    if let Ok(dir) = std::env::var("WORTHYHALL_DATA_DIR").or_else(|_| std::env::var("AGENT_GUILD_DATA_DIR")) {
+    if let Ok(dir) = std::env::var("AGENTLOOM_DATA_DIR")
+        .or_else(|_| std::env::var("WORTHYHALL_DATA_DIR"))
+        .or_else(|_| std::env::var("AGENT_GUILD_DATA_DIR"))
+    {
         if !dir.trim().is_empty() {
             return PathBuf::from(dir);
         }
@@ -72,7 +78,7 @@ fn resolve_data_dir(app: Option<&AppHandle>) -> PathBuf {
             return app_data.join("data");
         }
     }
-    std::env::temp_dir().join("worthyhall-data")
+    std::env::temp_dir().join("agentloom-data")
 }
 
 fn log_desktop(app: Option<&AppHandle>, msg: &str) {
@@ -202,6 +208,9 @@ fn spawn_local_runner(app: &AppHandle) -> Option<Child> {
         );
         let mut c = Command::new(node_bin);
         c.arg(&runner_script)
+            .env("AGENTLOOM_RUNNER", "1")
+            .env("AGENTLOOM_DATA_DIR", &data_dir)
+            .env("AGENTLOOM_ROOT", &effective_root)
             .env("WORTHYHALL_RUNNER", "1")
             .env("WORTHYHALL_DATA_DIR", &data_dir)
             .env("WORTHYHALL_ROOT", &effective_root)
@@ -272,7 +281,7 @@ pub fn run() {
     std::panic::set_hook(Box::new(|info| {
         log_desktop(None, &format!("PANIC: {}", info));
     }));
-    log_desktop(None, "starting WorthyHall");
+    log_desktop(None, "starting AgentLoom");
 
     let app = tauri::Builder::default()
         // Prevent WebView2 0x800700AA (ERROR_BUSY) crash on duplicate launch;
@@ -310,7 +319,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building WorthyHall");
+        .expect("error while building AgentLoom");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

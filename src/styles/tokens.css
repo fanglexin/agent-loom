@@ -47,7 +47,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', Menlo, Consolas, monospace;
 
-  /* Magpie-inspired layout & typography tokens (strictly preserving WorthyHall palette) */
+  /* Magpie-inspired layout & typography tokens (strictly preserving AgentLoom palette) */
   --wh-card-2: #f9f9fb;
   --wh-line-2: rgba(9, 9, 11, 0.055);
   --wh-seg-track: #e9e9ec;

@@ -725,8 +725,8 @@ export const AgentHubView = defineComponent({
       const apiPresets = getApiPresets();
 
       return (
-        <div style="height:100%;overflow-y:auto;">
-          <div class="wh-page">
+        <div style="flex:1;min-width:0;height:100%;overflow-y:auto;">
+          <div class="wh-page" style="max-width:none;">
             {/* Magpie-style quiet sub-tabs + compact action bar */}
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <div class="wh-subtabs" style="border-bottom:none;">

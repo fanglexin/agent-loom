@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="public/logo.svg" width="96" alt="WorthyHall 集贤">
+<img src="public/logo.svg" width="96" alt="AgentLoom">
 
-# WorthyHall（集贤）
+# AgentLoom
 
 ### 所有 AI 智能体，一座本机工作台。可编排、可审阅、可进化。
 
@@ -16,9 +16,9 @@
 
 <br>
 
-## WorthyHall 适合你吗？
+## AgentLoom 适合你吗？
 
-在多个 AI CLI 和聊天窗口之间来回切换，常常意味着手工搬运上下文、专家分工不清、产出未经把关就直接流转，以及每周重复纠正同样的错误。WorthyHall（集贤）把这些收进一套本地优先的多智能体工作台：
+在多个 AI CLI 和聊天窗口之间来回切换，常常意味着手工搬运上下文、专家分工不清、产出未经把关就直接流转，以及每周重复纠正同样的错误。AgentLoom把这些收进一套本地优先的多智能体工作台：
 
 - **统一接入本机 CLI、本地模型与 API Key**：自动发现本机已安装的编程 Agent（Claude Code、Codex、Gemini CLI、Antigravity、Pi、OpenCode、Aider……）、本地推理服务（Ollama、LM Studio、vLLM）与云端 API，任意引擎都可挂载给任意专家角色。
 - **在可视化画布上编排多专家流程**：用 DAG 画布串联专家依赖、关键审校把关点、结构化缺资表单（`<resource_request>`）以及带熔断保护的互审打回返工线（`<peer_reject>`）。
@@ -29,7 +29,7 @@
 
 支持以 **Web 工作台**（`http://127.0.0.1:4310`）或 **Tauri 2 原生桌面应用** 运行于 Windows、macOS 和 Linux。
 
-![WorthyHall 工作流画布，前端和后端角色并行执行，随后汇入发布审校节点](docs/images/workflow-studio.png)
+![AgentLoom 任务流编辑页面，支持多专家节点编排、连接配置与起点任务下发](docs/images/workflow-studio.png)
 
 ## 快速开始
 
@@ -40,7 +40,7 @@ pnpm install
 pnpm dev
 ```
 
-<sub>`pnpm dev` 会同时启动本地 Runner API（`http://127.0.0.1:4310`）与 Vue 3 前端工作台（`http://127.0.0.1:4311`）。生产模式可运行 `pnpm build && pnpm start` 后访问 `http://127.0.0.1:4310`。如需启动 Tauri 2 原生桌面端（需安装 Rust 工具链），运行 `pnpm desktop:dev` 或 `pnpm desktop:build`。本地数据默认保存在 `./data/`，可通过环境变量 `WORTHYHALL_DATA_DIR` 自定义目录。</sub>
+<sub>`pnpm dev` 会同时启动本地 Runner API（`http://127.0.0.1:4310`）与 Vue 3 前端工作台（`http://127.0.0.1:4311`）。生产模式可运行 `pnpm build && pnpm start` 后访问 `http://127.0.0.1:4310`。如需启动 Tauri 2 原生桌面端（需安装 Rust 工具链），运行 `pnpm desktop:dev` 或 `pnpm desktop:build`。本地数据默认保存在 `./data/`，可通过环境变量 `AGENTLOOM_DATA_DIR` 自定义目录。</sub>
 
 **2 · 接入本机 Agent 与模型**。进入 **Agent 接入** 页面点击扫描，一键发现本机已安装的 CLI、运行中的本地模型服务和环境变量中的 API Key；也可以选一个厂商预设粘贴 Key，并指定一个 **主 Agent** 用于 AI 建角与流程生成。
 
@@ -56,7 +56,7 @@ pnpm build         # 构建前端生产产物
 
 ## 支持的 Agent 与模型
 
-WorthyHall 将 **专家角色** 与 **底层执行引擎** 彻底解耦：在 **Agent 接入** 一次配置、实测连通、拉取模型列表后，任何引擎都可以绑定给任何专家。
+AgentLoom 将 **专家角色** 与 **底层执行引擎** 彻底解耦：在 **Agent 接入** 一次配置、实测连通、拉取模型列表后，任何引擎都可以绑定给任何专家。
 
 <table>
 <tr><td>
@@ -125,6 +125,8 @@ flowchart LR
 
 专家档案与设备引擎彻底分离：新建角色时不强制选引擎，支持同一角色克隆不同引擎变体（如 `A@Codex` 与 `A@Claude` 并存），删除角色绝不影响底层引擎配置。
 
+- **8 个开箱即用的轻量级通用角色**：内置产品需求专家、系统架构师、后端开发工程师、前端开发工程师、UI/UX 设计师、测试与质量专家、代码与安全审查官、DevOps 运维工程专家。初始即为「已正式上岗」状态、按职责隔离 `read-only` / `workspace-write` 沙箱，且**支持用户随时彻底删除**（一次性初始化，删后重启不复活）。
+- **低上下文注入（`native` 极简模式）**：内置通用角色默认采用 `native` 提示词模式，自动剥离重型契约与 XML 协议样板，将固定系统提示词控制在 150～220 字以内，把绝大部分上下文窗口留给仓库代码与任务本身。
 - **一句话快速建角**：用一句话描述岗位诉求，自动生成花名、专长标签、匹配的本机 Skills、双受众目标契约与首轮陷阱面试题。
 - **单专家直连抽屉（`💬`）**：随时在任何页面滑出宽屏对话抽屉，指定目标仓库路径（`cwd`）与只读/可写沙箱，直接向单个专家提问。
 - **一键流转与纠偏**：每条专家回复都支持一键 **「带此结论去跑流程」**，或一键送入 **「纠偏总结」** 收件箱。
@@ -178,9 +180,9 @@ flowchart LR
 
 ## 本地数据与隐私
 
-WorthyHall **100% 运行在你自己的电脑上**（`127.0.0.1:4310`），不收集遥测，也不依赖任何云端托管账号：
+AgentLoom **100% 运行在你自己的电脑上**（`127.0.0.1:4310`），不收集遥测，也不依赖任何云端托管账号：
 
-- **数据全部落盘本机**：结构化数据存放在 `data/db/`（SQLite WAL + FTS5），人类可读的产物、单聊记录与 `.raw.md` 原版存放在 `data/archives/`；`data/` 已被 Git 忽略，并可通过 `WORTHYHALL_DATA_DIR`（兼容 `AGENT_GUILD_DATA_DIR`）迁至任意本机目录。
+- **数据全部落盘本机**：结构化数据存放在 `data/db/`（SQLite WAL + FTS5），人类可读的产物、单聊记录与 `.raw.md` 原版存放在 `data/archives/`；`data/` 已被 Git 忽略，并可通过 `AGENTLOOM_DATA_DIR`（兼容 `AGENT_GUILD_DATA_DIR`）迁至任意本机目录。
 - **API Key 仅留服务端**：配置好的密钥在返回前端前会被自动脱敏剔除（`sanitizeDeviceConfigForClient`），不在浏览器明文回显。
 - **直连你选定的引擎**：你的提示词、仓库上下文与文件只发往你明确配置并调用的本机 CLI、本地模型服务或 API 供应商。
 

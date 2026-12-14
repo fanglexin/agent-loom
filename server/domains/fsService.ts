@@ -161,7 +161,7 @@ function runPickerCommand(
  */
 export function buildMacOsFolderPickerScript(): string {
   return [
-    'set initPath to system attribute "WORTHYHALL_PICKER_INIT_DIR"',
+    'set initPath to system attribute "AGENTLOOM_PICKER_INIT_DIR"',
     'try',
     '  tell application "System Events" to activate',
     'end try',
@@ -184,7 +184,7 @@ export function buildWindowsPowerShellFolderPickerScript(): string {
     '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
     '$dlg.Description = "选择目标代码仓库或工作区目录"',
     '$dlg.ShowNewFolderButton = $true',
-    '$init = $env:WORTHYHALL_PICKER_INIT_DIR',
+    '$init = $env:AGENTLOOM_PICKER_INIT_DIR',
     'if ($init -and (Test-Path -LiteralPath $init)) { $dlg.SelectedPath = $init }',
     'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {',
     '  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
@@ -215,7 +215,7 @@ export async function pickDirectoryNative(initialPath?: string): Promise<NativeP
     PYTHONIOENCODING: 'utf-8',
     PYTHONUTF8: '1',
     GUILD_PICKER_INIT_DIR: resolvedInit,
-    WORTHYHALL_PICKER_INIT_DIR: resolvedInit,
+    AGENTLOOM_PICKER_INIT_DIR: resolvedInit,
   };
 
   if (process.platform === 'darwin') {

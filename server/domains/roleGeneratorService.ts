@@ -147,7 +147,7 @@ export async function generateRoleDraft(
     .join('\n');
 
   const prompt = [
-    '你是 WorthyHall 的角色架构师。根据用户一句话需求，生成「简洁明确、开箱即用、专业清晰」的角色档案。',
+    '你是 AgentLoom 的角色架构师。根据用户一句话需求，生成「简洁明确、开箱即用、专业清晰」的角色档案。',
     `用户需求：${idea}`,
     `本机已安装 Skills（仅从以下精确名称中选 0-4 个真正相关的，勿编造）：\n${skillSummary || '（无）'}`,
     '硬性要求（务必精炼，严禁长篇大论与空泛套话）：',

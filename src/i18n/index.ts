@@ -6,7 +6,7 @@ import type { Locale, MessageDict } from './types';
 
 export type { Locale, MessageDict } from './types';
 
-const STORAGE_KEY = 'worthyhall.locale.v1';
+const STORAGE_KEY = 'agentloom.locale.v1';
 export type LanguagePreference = Locale | 'system';
 
 const zhMessages = {

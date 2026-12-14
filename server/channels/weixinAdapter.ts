@@ -355,10 +355,10 @@ export class WeixinIlinkAdapter implements IChannelAdapter {
       });
       const rawBody = await res.text().catch(() => '');
       console.log(
-        `[worthyhall:weixin] sendmessage status=${res.status} hasCtx=${Boolean(contextToken)} len=${chunk.length} resp=${rawBody.slice(0, 200)}`,
+        `[agentloom:weixin] sendmessage status=${res.status} hasCtx=${Boolean(contextToken)} len=${chunk.length} resp=${rawBody.slice(0, 200)}`,
       );
       if (!res.ok) {
-        console.error(`[worthyhall:weixin] sendmessage HTTP ${res.status}: ${rawBody}`);
+        console.error(`[agentloom:weixin] sendmessage HTTP ${res.status}: ${rawBody}`);
         throw new Error(`发送个人微信消息失败 (HTTP ${res.status})`);
       }
       let sendData: Record<string, any> = {};
@@ -369,7 +369,7 @@ export class WeixinIlinkAdapter implements IChannelAdapter {
       }
       const sendErr = Number(sendData.errcode ?? sendData.ret ?? sendData.base_resp?.ret ?? 0);
       if (sendErr !== 0) {
-        console.error(`[worthyhall:weixin] sendmessage API error ${sendErr}: ${rawBody}`);
+        console.error(`[agentloom:weixin] sendmessage API error ${sendErr}: ${rawBody}`);
         throw new Error(`发送个人微信消息失败 (${sendErr}: ${String(sendData.errmsg || sendData.base_resp?.err_msg || '')})`);
       }
       lastMsgId = clientMsgId;

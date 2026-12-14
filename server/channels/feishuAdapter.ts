@@ -279,7 +279,7 @@ export class FeishuAdapter implements IChannelAdapter {
   async sendCard(opts: OutgoingCardOptions): Promise<string | undefined> {
     const safeMarkdown =
       opts.markdown.length > 8000
-        ? `${opts.markdown.slice(0, 7950)}\n\n…（内容过长已截断，完整结果可在 WorthyHall 调度日志查看）`
+        ? `${opts.markdown.slice(0, 7950)}\n\n…（内容过长已截断，完整结果可在 AgentLoom 调度日志查看）`
         : opts.markdown;
     const elements: Array<Record<string, unknown>> = [
       {
