@@ -6,15 +6,31 @@
 
 ## 文档目录导航
 
+### 核心文档
+
 | 文档 | 核心内容 | 适用人群 |
 | --- | --- | --- |
 | [features.md](./features.md) | 4 大主页面 + 2 大宽屏滑动抽屉详解（首页任务流程列表总览 / 流程极简双栏详情与起点需求节点 / 产物人工调优定稿 / 专家间打回熔断 / 模块资产透明继承 / 单专家直连抽屉 / AGY 一句话建角 / 面试融合孵化） | 产品使用 / 团队编排者 |
 | [architecture.md](./architecture.md) | 前后端分层代码架构、统一文本协议解析器（`protocolParser`）、可插拔执行引擎接口（`IEngineAdapter` + `EngineRegistry`）、DAG 状态机与完整 REST API / SSE 事件清单 | 架构师 / 研发维护者 |
 | [storage-and-evolution.md](./storage-and-evolution.md) | SQLite WAL + FTS5 + 永久归档目录（`data/archives/`）双存储设计、全专家最终产物永久档案（`specialist_artifacts`）、`moduleKey` 模块级透明继承、三段式纠偏进化流程与 L3 确定性硬门禁 | 数据治理 / 工程稳定性 |
-| [v3.1-technical-design.md](./v3.1-technical-design.md) | v3.1 综合产品与技术蓝图（设计决策与状态机参考） | 架构追溯 |
-| [upgrade-plan-v3.md](./upgrade-plan-v3.md) | v3 架构升级基础蓝图归档 | 历史决策追溯 |
-| [roadmap-rust-desktop.md](./roadmap-rust-desktop.md) | Rust (Tauri) 桌面套壳演进规划（原生目录选择、托盘常驻定时任务、系统通知与零重写渐进方案） | 后续桌面化规划 |
+| [feishu-bot-design.md](./feishu-bot-design.md) | 飞书长连接（`WSClient`）架构、群聊 `@角色` 点名与自由讨论模式、移动端交互与即时等待反馈设计 | 机器人集成 / IM 接入 |
+| [wechat-1v1-bot-design.md](./wechat-1v1-bot-design.md) | 个人微信 iLink 扫码登录方案、粘性角色与 `/roles`、`/use`、`/discuss` 指令设计，以及企业微信互通群双形态路由 | 机器人集成 / IM 接入 |
+
+### 演进规划与 RFC
+
+| 文档 | 核心内容 | 适用人群 |
+| --- | --- | --- |
+| [roadmap-rust-desktop.md](./roadmap-rust-desktop.md) | Rust (Tauri 2) 桌面套壳演进规划（原生目录选择、托盘常驻定时任务、系统通知与零重写渐进方案） | 桌面端演进 |
 | [rfc-scoped-hybrid-storage.md](./rfc-scoped-hybrid-storage.md) | 未来演进 RFC：全局 / 项目 / 个人多作用域混合存储方案 | 架构演进规划 |
+
+### 历史归档与参考（`archive/`）
+
+| 文档 | 核心内容 | 说明 |
+| --- | --- | --- |
+| [archive/v3.1-technical-design.md](./archive/v3.1-technical-design.md) | v3.1 综合产品与技术蓝图（设计决策与状态机参考） | 历史架构追溯 |
+| [archive/upgrade-plan-v3.md](./archive/upgrade-plan-v3.md) | v3 架构升级基础蓝图 | 历史决策追溯 |
+| [archive/robot-module-proposal.md](./archive/robot-module-proposal.md) | 机器人网关模块早期设计提案 | 已被飞书/微信设计文档替代 |
+| [archive/reference-evolve-workflow-analysis.md](./archive/reference-evolve-workflow-analysis.md) | 参考工作流与自主进化机制调研分析 | 早期调研参考 |
 
 ## 核心设计铁律
 
