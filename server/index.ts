@@ -1,10 +1,12 @@
 import http from 'node:http';
 import path from 'node:path';
+import { BotService } from './domains/botService.js';
 import { WorkflowScheduler } from './domains/schedulerService.js';
 import { TaskQueueService } from './domains/taskQueueService.js';
 import { EngineRegistry } from './engines/registry.js';
 import type { AppContext } from './http/context.js';
 import { HttpRouter, sendJson } from './http/router.js';
+import { registerBotRoutes } from './http/routes/botRoutes.js';
 import { registerConsultAndArtifactRoutes } from './http/routes/consultRoutes.js';
 import { registerMemoryRoutes } from './http/routes/memoryRoutes.js';
 import { registerMissionRoutes } from './http/routes/missionRoutes.js';
@@ -38,7 +40,8 @@ export function createGuildServer(customDataDir?: string): {
   const emitEvent = (ev: string, payload: unknown) => sse.broadcast(ev, payload);
   const scheduler = new WorkflowScheduler(repo, engines, vault, emitEvent);
   const taskQueue = new TaskQueueService(repo, engines, vault, emitEvent);
-  const ctx: AppContext = { repo, engines, vault, sse, scheduler, taskQueue };
+  const bots = new BotService(repo, engines, emitEvent);
+  const ctx: AppContext = { repo, engines, vault, sse, scheduler, taskQueue, bots };
 
   const router = new HttpRouter();
   registerSystemRoutes(router, ctx);
@@ -48,6 +51,7 @@ export function createGuildServer(customDataDir?: string): {
   registerConsultAndArtifactRoutes(router, ctx);
   registerScheduleAndFsRoutes(router, ctx);
   registerMissionRoutes(router, ctx);
+  registerBotRoutes(router, ctx);
 
   const distDir = path.join(repo.paths.projectRoot, 'dist');
 
@@ -89,6 +93,7 @@ const isDirectRun =
 if (isDirectRun) {
   const { server, ctx } = createGuildServer();
   ctx.scheduler.start(30_000);
+  void ctx.bots.startAllEnabled();
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`[worthyhall] Runner & Studio v3.2 listening on http://127.0.0.1:${PORT}`);
     console.log(`[worthyhall] Permanent SQLite DB: ${ctx.repo.paths.dbPath}`);

@@ -60,12 +60,23 @@ export class AntigravityAdapter implements IEngineAdapter {
       };
     }
 
-    const args = ['--output-format', 'stream-json', '--effort', req.effort];
+    const trimmedModel = req.model?.trim() || '';
+    const modelHasEffortSuffix =
+      Boolean(trimmedModel && trimmedModel !== 'default') &&
+      /-(low|medium|high|xhigh|minimal|max)$/i.test(trimmedModel);
+
+    const args = ['--output-format', 'stream-json'];
+    if (req.effort && !modelHasEffortSuffix) {
+      args.push('--effort', req.effort);
+    }
     if (req.sandbox === 'read-only') args.push('--mode', 'plan');
-    if (req.model && req.model !== 'default') args.push('--model', req.model);
+    if (trimmedModel && trimmedModel !== 'default') args.push('--model', trimmedModel);
     args.push('--print', req.prompt);
 
-    pushTrace('init', `启动 Antigravity 流式推理（effort=${req.effort}, sandbox=${req.sandbox}）`);
+    pushTrace(
+      'init',
+      `启动 Antigravity 流式推理（effort=${modelHasEffortSuffix ? 'auto(from model)' : req.effort}, sandbox=${req.sandbox}）`,
+    );
 
     let nativeThinking = '';
     let responseAccum = '';

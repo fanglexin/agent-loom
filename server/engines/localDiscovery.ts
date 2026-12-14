@@ -20,14 +20,18 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number = 900): Promi
 }
 
 async function probeCliVersion(bin: string, versionArg: string = '--version'): Promise<string | null> {
-  const res = await spawnManagedProcess(bin, [versionArg], { timeoutMs: 4000 });
-  if (res.exitCode !== 0) return null;
-  return (
-    res.stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find(Boolean) || null
-  );
+  try {
+    const res = await spawnManagedProcess(bin, [versionArg], { timeoutMs: 4000 });
+    if (res.exitCode !== 0) return null;
+    return (
+      res.stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean) || null
+    );
+  } catch {
+    return null;
+  }
 }
 
 function hasAnyPath(paths: string[]): boolean {
@@ -308,6 +312,71 @@ const CLI_DISCOVERY_SPECS: CliDiscoverySpec[] = [
     installHint: '可选安装 @alibaba-group/open-code-review 用于 Diff 审计',
     notes: '增量 Diff 回归与代码对齐审查工具。',
   },
+  {
+    id: 'discover-trae-cli',
+    engineId: 'trae-cli',
+    adapterKind: 'custom-cli',
+    displayName: 'Trae / 豆包编程 CLI',
+    binaries: ['trae', 'trae-cli'],
+    customArgs: '-p {{prompt}}',
+    authEnvKeys: ['ARK_API_KEY', 'DOUBAO_API_KEY', 'VOLCENGINE_API_KEY'],
+    authPaths: (home) => [
+      path.join(home, '.trae'),
+      path.join(home, '.trae-cn'),
+      path.join(home, '.trae-aicc'),
+      path.join(home, '.marscode'),
+    ],
+    installHint: '安装 Trae / 豆包编程 CLI 后可自动发现',
+    needsAuthHint: '已检测到 Trae / 豆包环境，请登录或配置 ARK_API_KEY',
+    notes: '字节跳动 Trae / MarsCode 生态 CLI 接入。',
+  },
+  {
+    id: 'discover-doubao-cli',
+    engineId: 'doubao-cli',
+    adapterKind: 'custom-cli',
+    displayName: '豆包 (Doubao CLI)',
+    binaries: ['doubao'],
+    customArgs: '-p {{prompt}}',
+    authEnvKeys: ['DOUBAO_API_KEY', 'ARK_API_KEY', 'VOLCENGINE_API_KEY'],
+    authPaths: (home) => [
+      path.join(home, '.doubao'),
+      path.join(home, '.config', 'doubao'),
+    ],
+    installHint: '可通过 npm i -g @bytedance/doubao-cli --foreground-scripts 安装',
+    needsAuthHint: '已安装 doubao，请运行 doubao login 扫码登录或配置 ARK_API_KEY',
+    setupCommand: 'doubao login',
+    notes: '字节跳动官方 Doubao CLI，支持 doubao login 扫码登录与 -p 非交互执行。',
+  },
+  {
+    id: 'discover-deepseek-cli',
+    engineId: 'deepseek-dsh',
+    adapterKind: 'custom-cli',
+    displayName: 'DeepSeek Harness (dsh CLI)',
+    binaries: ['dsh', 'deepseek', 'deepseek-cli'],
+    customArgs: '-p {{prompt}}',
+    authEnvKeys: ['DEEPSEEK_API_KEY'],
+    authPaths: (home) => [
+      path.join(home, '.dsh'),
+      path.join(home, '.deepseek'),
+    ],
+    installHint: '可通过 npm i -g @deepseek-ai/dsh 安装',
+    needsAuthHint: '已安装 dsh，请配置 DEEPSEEK_API_KEY 或完成 ~/.dsh 认证配置',
+    setupCommand: 'dsh --help',
+    notes: 'DeepSeek 官方 Agent Harness（dsh）终端与插件化执行器。',
+  },
+  {
+    id: 'discover-harness-cli',
+    engineId: 'harness-cli',
+    adapterKind: 'custom-cli',
+    displayName: 'Harness CLI',
+    binaries: ['harness'],
+    customArgs: 'run {{prompt}}',
+    authEnvKeys: ['DEEPSEEK_API_KEY', 'ARK_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'],
+    authPaths: (home) => [path.join(home, '.harness')],
+    installHint: '安装 Harness CLI 后可自动发现',
+    needsAuthHint: '已安装 harness，请配置模型 API Key 或 ~/.harness 凭证',
+    notes: '通用 Agent Harness 终端执行器。',
+  },
 ];
 
 interface LocalServiceSpec {
@@ -438,6 +507,36 @@ export const ENV_API_DISCOVERY_SPECS: EnvApiDiscoverySpec[] = [
     baseUrl: 'https://api.deepseek.com/v1',
     defaultModel: 'deepseek-reasoner',
     notes: '检测到本机 DEEPSEEK_API_KEY，可一键安全接入（不明文回显）。',
+  },
+  {
+    id: 'discover-env-ark',
+    engineId: 'api-volcengine-env',
+    providerPreset: 'volcengine',
+    displayName: '豆包 / 火山方舟 (ARK_API_KEY)',
+    envKeyName: 'ARK_API_KEY',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultModel: 'doubao-1-5-pro-32k-250115',
+    notes: '检测到本机 ARK_API_KEY，可一键安全接入豆包 / 火山方舟模型。',
+  },
+  {
+    id: 'discover-env-volcengine',
+    engineId: 'api-volcengine-key-env',
+    providerPreset: 'volcengine',
+    displayName: '豆包 / 火山方舟 (VOLCENGINE_API_KEY)',
+    envKeyName: 'VOLCENGINE_API_KEY',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultModel: 'doubao-1-5-pro-32k-250115',
+    notes: '检测到本机 VOLCENGINE_API_KEY，可一键安全接入豆包 / 火山方舟模型。',
+  },
+  {
+    id: 'discover-env-doubao',
+    engineId: 'api-doubao-env',
+    providerPreset: 'volcengine',
+    displayName: '豆包 Doubao (DOUBAO_API_KEY)',
+    envKeyName: 'DOUBAO_API_KEY',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    defaultModel: 'doubao-1-5-pro-32k-250115',
+    notes: '检测到本机 DOUBAO_API_KEY，可一键安全接入豆包模型。',
   },
   {
     id: 'discover-env-openai',

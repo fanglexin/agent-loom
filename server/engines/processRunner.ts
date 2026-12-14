@@ -178,13 +178,26 @@ export function spawnManagedProcess(
       realArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', command, ...args];
     }
 
-    const child = spawn(realCmd, realArgs, {
-      cwd: opts.cwd || process.cwd(),
-      env: getEnhancedEnv(),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      shell: Boolean(opts.shell),
-      windowsHide: true,
-    });
+    let child: ChildProcess;
+    try {
+      child = spawn(realCmd, realArgs, {
+        cwd: opts.cwd || process.cwd(),
+        env: getEnhancedEnv(),
+        stdio: ['pipe', 'pipe', 'pipe'],
+        shell: Boolean(opts.shell),
+        windowsHide: true,
+      });
+    } catch (err) {
+      resolve({
+        exitCode: 127,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+        durationMs: Date.now() - started,
+        timedOut: false,
+        aborted: false,
+      });
+      return;
+    }
 
     let stdout = '';
     let stderr = '';
@@ -230,7 +243,7 @@ export function spawnManagedProcess(
           }, timeoutMs)
         : null;
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf-8');
       stdout += text;
       if (opts.onStdoutLine) {
@@ -243,7 +256,7 @@ export function spawnManagedProcess(
       }
     });
 
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf-8');
     });
 
@@ -257,9 +270,9 @@ export function spawnManagedProcess(
     });
 
     if (opts.stdinText !== undefined) {
-      child.stdin.write(opts.stdinText, 'utf-8');
+      child.stdin?.write(opts.stdinText, 'utf-8');
     }
-    child.stdin.end();
+    child.stdin?.end();
   });
 }
 

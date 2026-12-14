@@ -7,6 +7,9 @@ import {
   isLegacyChiefInterviewerPrompt,
 } from './builtinPrompts.js';
 import type {
+  BotChannelConfig,
+  BotMessageRecord,
+  BotRoomConfig,
   ConsultMessage,
   ConsultSession,
   CorrectionInboxItem,
@@ -36,8 +39,8 @@ import type { GuildPaths } from './paths.js';
 import { resolveGuildPaths } from './paths.js';
 import { AppError, type ArtifactFilter, type IGuildRepository } from './repository.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const _repoFile = fileURLToPath(import.meta.url);
+const _repoDir = path.dirname(_repoFile);
 
 const DEFAULT_DEVICE_ENGINES: Array<Omit<DeviceEngineConfig, 'updatedAt'>> = [
   {
@@ -143,7 +146,7 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.db.exec('PRAGMA busy_timeout = 5000;');
 
-    const schemaPath = path.join(__dirname, 'schema.sql');
+    const schemaPath = path.join(_repoDir, 'schema.sql');
     const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
     this.db.exec(schemaSql);
 
@@ -235,7 +238,74 @@ export class SqliteGuildRepository implements IGuildRepository {
         value TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS bot_channels (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        name TEXT NOT NULL,
+        app_id TEXT NOT NULL,
+        app_secret TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'disconnected',
+        last_error TEXT,
+        default_specialist_id TEXT,
+        specialist_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS bot_rooms (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL,
+        chat_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'mention',
+        specialist_ids_json TEXT NOT NULL DEFAULT '[]',
+        default_specialist_id TEXT,
+        max_discuss_rounds INTEGER NOT NULL DEFAULT 8,
+        target_repo TEXT,
+        sandbox TEXT NOT NULL DEFAULT 'read-only',
+        admin_open_ids_json TEXT NOT NULL DEFAULT '[]',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(channel_id, chat_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS bot_messages (
+        id TEXT PRIMARY KEY,
+        room_id TEXT NOT NULL,
+        platform_msg_id TEXT NOT NULL UNIQUE,
+        root_id TEXT,
+        parent_id TEXT,
+        sender_type TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        sender_name TEXT,
+        specialist_id TEXT,
+        content TEXT NOT NULL,
+        engine TEXT,
+        duration_ms INTEGER,
+        status TEXT NOT NULL DEFAULT 'done',
+        error_message TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_bot_messages_room_time ON bot_messages(room_id, created_at DESC);
     `);
+
+    const channelCols = this.db.prepare('PRAGMA table_info(bot_channels)').all() as Array<{ name: string }>;
+    if (!channelCols.some((c) => c.name === 'default_specialist_id')) {
+      this.db.exec('ALTER TABLE bot_channels ADD COLUMN default_specialist_id TEXT;');
+    }
+    if (!channelCols.some((c) => c.name === 'specialist_ids_json')) {
+      this.db.exec("ALTER TABLE bot_channels ADD COLUMN specialist_ids_json TEXT NOT NULL DEFAULT '[]';");
+    }
+
+    const roomCols = this.db.prepare('PRAGMA table_info(bot_rooms)').all() as Array<{ name: string }>;
+    if (!roomCols.some((c) => c.name === 'sandbox')) {
+      this.db.exec("ALTER TABLE bot_rooms ADD COLUMN sandbox TEXT NOT NULL DEFAULT 'read-only';");
+    }
 
     if (!this.hasMigration('schema_v3_1')) {
       this.withTransaction(() => {
@@ -2145,6 +2215,270 @@ export class SqliteGuildRepository implements IGuildRepository {
         consultSessions: count('SELECT COUNT(*) AS c FROM consult_sessions'),
         schedules: count('SELECT COUNT(*) AS c FROM workflow_schedules'),
       },
+    };
+  }
+
+  // ---- Feishu / IM Bot Gateway ----
+
+  listBotChannels(): BotChannelConfig[] {
+    const rows = this.db
+      .prepare('SELECT * FROM bot_channels ORDER BY created_at DESC')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapBotChannelRow(r));
+  }
+
+  getBotChannel(id: string): BotChannelConfig | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM bot_channels WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapBotChannelRow(row) : undefined;
+  }
+
+  upsertBotChannel(channel: BotChannelConfig): BotChannelConfig {
+    const now = new Date().toISOString();
+    const existing = this.getBotChannel(channel.id);
+    const appSecret = channel.appSecret ?? existing?.appSecret ?? '';
+    const saved: BotChannelConfig = {
+      ...channel,
+      appSecret,
+      createdAt: existing?.createdAt || channel.createdAt || now,
+      updatedAt: now,
+    };
+    this.db
+      .prepare(`
+        INSERT INTO bot_channels (
+          id, platform, name, app_id, app_secret, enabled, status, last_error,
+          default_specialist_id, specialist_ids_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          platform = excluded.platform,
+          name = excluded.name,
+          app_id = excluded.app_id,
+          app_secret = excluded.app_secret,
+          enabled = excluded.enabled,
+          status = excluded.status,
+          last_error = excluded.last_error,
+          default_specialist_id = excluded.default_specialist_id,
+          specialist_ids_json = excluded.specialist_ids_json,
+          updated_at = excluded.updated_at
+      `)
+      .run(
+        saved.id,
+        saved.platform || 'feishu',
+        saved.name || '机器人',
+        saved.appId || '',
+        appSecret,
+        saved.enabled ? 1 : 0,
+        saved.status || 'disconnected',
+        saved.lastError || null,
+        saved.defaultSpecialistId || null,
+        JSON.stringify(saved.specialistIds || []),
+        saved.createdAt,
+        saved.updatedAt,
+      );
+    return this.getBotChannel(saved.id)!;
+  }
+
+  deleteBotChannel(id: string): boolean {
+    let deleted = false;
+    this.withTransaction(() => {
+      this.db
+        .prepare('DELETE FROM bot_messages WHERE room_id IN (SELECT id FROM bot_rooms WHERE channel_id = ?)')
+        .run(id);
+      this.db.prepare('DELETE FROM bot_rooms WHERE channel_id = ?').run(id);
+      const res = this.db.prepare('DELETE FROM bot_channels WHERE id = ?').run(id);
+      deleted = res.changes > 0;
+    });
+    return deleted;
+  }
+
+  private mapBotChannelRow(r: Record<string, unknown>): BotChannelConfig {
+    return {
+      id: String(r.id),
+      platform: (String(r.platform) as BotChannelConfig['platform']) || 'feishu',
+      name: String(r.name),
+      appId: String(r.app_id),
+      appSecret: String(r.app_secret || ''),
+      enabled: Boolean(r.enabled),
+      status: (String(r.status) as BotChannelConfig['status']) || 'disconnected',
+      lastError: r.last_error ? String(r.last_error) : undefined,
+      defaultSpecialistId: r.default_specialist_id ? String(r.default_specialist_id) : undefined,
+      specialistIds: parseJson<string[]>(String(r.specialist_ids_json || '[]'), []),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  listBotRooms(channelId?: string): BotRoomConfig[] {
+    const rows = channelId
+      ? (this.db
+          .prepare('SELECT * FROM bot_rooms WHERE channel_id = ? ORDER BY updated_at DESC')
+          .all(channelId) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare('SELECT * FROM bot_rooms ORDER BY updated_at DESC')
+          .all() as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapBotRoomRow(r));
+  }
+
+  getBotRoom(id: string): BotRoomConfig | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM bot_rooms WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.mapBotRoomRow(row) : undefined;
+  }
+
+  getBotRoomByChat(channelId: string, chatId: string): BotRoomConfig | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM bot_rooms WHERE channel_id = ? AND chat_id = ?')
+      .get(channelId, chatId) as Record<string, unknown> | undefined;
+    return row ? this.mapBotRoomRow(row) : undefined;
+  }
+
+  upsertBotRoom(room: BotRoomConfig): BotRoomConfig {
+    const now = new Date().toISOString();
+    const existing = this.getBotRoom(room.id) || this.getBotRoomByChat(room.channelId, room.chatId);
+    const id = existing?.id || room.id;
+    const saved: BotRoomConfig = {
+      ...room,
+      id,
+      createdAt: existing?.createdAt || room.createdAt || now,
+      updatedAt: now,
+    };
+    this.db
+      .prepare(`
+        INSERT INTO bot_rooms (
+          id, channel_id, chat_id, chat_type, title, mode,
+          specialist_ids_json, default_specialist_id, max_discuss_rounds,
+          target_repo, sandbox, admin_open_ids_json, active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          mode = excluded.mode,
+          specialist_ids_json = excluded.specialist_ids_json,
+          default_specialist_id = excluded.default_specialist_id,
+          max_discuss_rounds = excluded.max_discuss_rounds,
+          target_repo = excluded.target_repo,
+          sandbox = excluded.sandbox,
+          admin_open_ids_json = excluded.admin_open_ids_json,
+          active = excluded.active,
+          updated_at = excluded.updated_at
+      `)
+      .run(
+        saved.id,
+        saved.channelId,
+        saved.chatId,
+        saved.chatType || 'group',
+        saved.title || existing?.title || '未命名会话',
+        saved.mode || existing?.mode || 'mention',
+        JSON.stringify(saved.specialistIds || []),
+        saved.defaultSpecialistId || null,
+        saved.maxDiscussRounds || 8,
+        saved.targetRepo || null,
+        saved.sandbox === 'workspace-write' ? 'workspace-write' : 'read-only',
+        JSON.stringify(saved.adminOpenIds || []),
+        saved.active ? 1 : 0,
+        saved.createdAt,
+        saved.updatedAt,
+      );
+    return this.getBotRoom(saved.id)!;
+  }
+
+  deleteBotRoom(id: string): boolean {
+    const res = this.db.prepare('DELETE FROM bot_rooms WHERE id = ?').run(id);
+    return res.changes > 0;
+  }
+
+  private mapBotRoomRow(r: Record<string, unknown>): BotRoomConfig {
+    return {
+      id: String(r.id),
+      channelId: String(r.channel_id),
+      chatId: String(r.chat_id),
+      chatType: (String(r.chat_type) as 'group' | 'p2p') || 'group',
+      title: String(r.title),
+      mode: (String(r.mode) as BotRoomConfig['mode']) || 'mention',
+      specialistIds: parseJson<string[]>(String(r.specialist_ids_json || '[]'), []),
+      defaultSpecialistId: r.default_specialist_id ? String(r.default_specialist_id) : undefined,
+      maxDiscussRounds: Number(r.max_discuss_rounds || 8),
+      targetRepo: r.target_repo ? String(r.target_repo) : undefined,
+      sandbox: r.sandbox === 'workspace-write' ? 'workspace-write' : 'read-only',
+      adminOpenIds: parseJson<string[]>(String(r.admin_open_ids_json || '[]'), []),
+      active: Boolean(r.active),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  }
+
+  listBotMessages(roomId?: string, limit = 100): BotMessageRecord[] {
+    const safeLimit = Math.max(1, Math.min(500, limit));
+    const rows = roomId
+      ? (this.db
+          .prepare('SELECT * FROM bot_messages WHERE room_id = ? ORDER BY created_at DESC LIMIT ?')
+          .all(roomId, safeLimit) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare('SELECT * FROM bot_messages ORDER BY created_at DESC LIMIT ?')
+          .all(safeLimit) as Array<Record<string, unknown>>);
+    return rows.map((r) => this.mapBotMessageRow(r)).reverse();
+  }
+
+  getBotMessageByPlatformId(platformMsgId: string): BotMessageRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM bot_messages WHERE platform_msg_id = ?')
+      .get(platformMsgId) as Record<string, unknown> | undefined;
+    return row ? this.mapBotMessageRow(row) : undefined;
+  }
+
+  upsertBotMessage(msg: BotMessageRecord): BotMessageRecord {
+    this.db
+      .prepare(`
+        INSERT INTO bot_messages (
+          id, room_id, platform_msg_id, root_id, parent_id,
+          sender_type, sender_id, sender_name, specialist_id,
+          content, engine, duration_ms, status, error_message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(platform_msg_id) DO UPDATE SET
+          content = excluded.content,
+          engine = excluded.engine,
+          duration_ms = excluded.duration_ms,
+          status = excluded.status,
+          error_message = excluded.error_message
+      `)
+      .run(
+        msg.id,
+        msg.roomId,
+        msg.platformMsgId,
+        msg.rootId || null,
+        msg.parentId || null,
+        msg.senderType,
+        msg.senderId,
+        msg.senderName || null,
+        msg.specialistId || null,
+        msg.content,
+        msg.engine || null,
+        msg.durationMs ?? null,
+        msg.status,
+        msg.errorMessage || null,
+        msg.createdAt,
+      );
+    return this.getBotMessageByPlatformId(msg.platformMsgId)!;
+  }
+
+  private mapBotMessageRow(r: Record<string, unknown>): BotMessageRecord {
+    return {
+      id: String(r.id),
+      roomId: String(r.room_id),
+      platformMsgId: String(r.platform_msg_id),
+      rootId: r.root_id ? String(r.root_id) : undefined,
+      parentId: r.parent_id ? String(r.parent_id) : undefined,
+      senderType: (String(r.sender_type) as BotMessageRecord['senderType']) || 'user',
+      senderId: String(r.sender_id),
+      senderName: r.sender_name ? String(r.sender_name) : undefined,
+      specialistId: r.specialist_id ? String(r.specialist_id) : undefined,
+      content: String(r.content),
+      engine: r.engine ? (String(r.engine) as BotMessageRecord['engine']) : undefined,
+      durationMs: r.duration_ms !== null && r.duration_ms !== undefined ? Number(r.duration_ms) : undefined,
+      status: (String(r.status) as BotMessageRecord['status']) || 'done',
+      errorMessage: r.error_message ? String(r.error_message) : undefined,
+      createdAt: String(r.created_at),
     };
   }
 }

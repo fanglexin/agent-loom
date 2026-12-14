@@ -6,6 +6,7 @@ src-tauri/target/
 
 # Local runtime data (SQLite DB, API keys, archives, run history) — never commit
 data/
+data-test/
 runs/
 *.db
 *.db-shm

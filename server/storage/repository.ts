@@ -1,5 +1,8 @@
 import type {
   AppErrorCode,
+  BotChannelConfig,
+  BotMessageRecord,
+  BotRoomConfig,
   ConsultMessage,
   ConsultSession,
   CorrectionInboxItem,
@@ -161,4 +164,20 @@ export interface IGuildRepository {
   hasMigration(id: string): boolean;
   recordMigration(id: string): void;
   getStorageInfo(): StorageInfo;
+
+  // Feishu / IM Bot Gateway
+  listBotChannels(): BotChannelConfig[];
+  getBotChannel(id: string): BotChannelConfig | undefined;
+  upsertBotChannel(channel: BotChannelConfig): BotChannelConfig;
+  deleteBotChannel(id: string): boolean;
+
+  listBotRooms(channelId?: string): BotRoomConfig[];
+  getBotRoom(id: string): BotRoomConfig | undefined;
+  getBotRoomByChat(channelId: string, chatId: string): BotRoomConfig | undefined;
+  upsertBotRoom(room: BotRoomConfig): BotRoomConfig;
+  deleteBotRoom(id: string): boolean;
+
+  listBotMessages(roomId?: string, limit?: number): BotMessageRecord[];
+  getBotMessageByPlatformId(platformMsgId: string): BotMessageRecord | undefined;
+  upsertBotMessage(msg: BotMessageRecord): BotMessageRecord;
 }

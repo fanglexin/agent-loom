@@ -1,3 +1,4 @@
+import type { BotService } from '../domains/botService.js';
 import type { WorkflowScheduler } from '../domains/schedulerService.js';
 import type { TaskQueueService } from '../domains/taskQueueService.js';
 import type { EngineRegistry } from '../engines/registry.js';
@@ -12,4 +13,5 @@ export interface AppContext {
   sse: SseHub;
   scheduler: WorkflowScheduler;
   taskQueue: TaskQueueService;
+  bots: BotService;
 }

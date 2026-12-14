@@ -137,6 +137,15 @@ Hire and calibrate specialists before putting them in production workflows.
 - **Multi-engine PK**: run the exact same prompt across two engines side by side with live streaming Markdown and permanent, non-truncated history playback.
 - **Fusion & evolution incubator**: select 1 past attempt (targeted refinement) or 2+ attempts across engines/roles (cross-pollination) to synthesize an upgraded System Prompt — either upgrading in-place (`v+1`) or spawning a brand-new specialist.
 
+### IM Bot Gateway (Feishu / WeCom / Personal WeChat 1v1)
+
+Invoke your local specialist team from desktop or mobile IM clients without a public IP or reverse proxy:
+
+- **Three zero-tunnel channels**: supports **Feishu/Lark** (`WSClient` long-connection with one-click permissions JSON), **WeCom AI Bot** (WebSocket long-connection, bridging to external WeChat groups), and **Personal WeChat 1v1** (QR login via official iLink protocol).
+- **Group & 1v1 routing**: group chats support `@role` mentions, quote-reply follow-ups, and open discussion mode (`[PASS]` silence + `/stop` interrupt); 1v1 chats support sticky roles, `/roles`, `/use <role>` / `/切换 <role>` instant switching, and `/discuss <topic>` multi-expert consultations.
+- **Wait feedback & debounce queue**: Feishu reacts with `🤔` (`THINKING`) and swaps to `✅` (`DONE`) on completion; WeChat syncs live typing indicators (`sendtyping`). Built-in 2s consecutive-message debounce merge and per-room serial FIFO queue prevent out-of-order replies.
+- **Pre-assigned roles & editable sandbox**: pick a default role right on the channel card before any message arrives, bind a local repository via native picker, and toggle `read-only` vs `workspace-write` per session.
+
 ### Controlled 3-stage autonomous evolution
 
 Every manual edit, consultation correction, or peer rejection feeds a disciplined learning loop that **never silently mutates prompts**:
@@ -162,6 +171,8 @@ Every manual edit, consultation correction, or peer rejection feeds a discipline
 | **[Feature Guide](docs/features.md)** | Walkthrough of views, drawers, approval gates, and workflows |
 | **[Architecture](docs/architecture.md)** | Codebase layers, `protocolParser`, `IEngineAdapter`, DAG state machine, REST & SSE APIs |
 | **[Storage & Evolution](docs/storage-and-evolution.md)** | SQLite WAL + FTS5 schema, Markdown archive vault, `moduleKey` inheritance, and L3 hard gates |
+| **[Feishu Bot Design](docs/feishu-bot-design.md)** | Feishu long-connection architecture, mobile/group UX, and wait-time feedback |
+| **[WeChat 1v1 Design](docs/wechat-1v1-bot-design.md)** | Personal WeChat iLink QR login, sticky roles, and group/1v1 dual-mode design |
 | **[Desktop Roadmap](docs/roadmap-rust-desktop.md)** | Tauri 2 desktop packaging and native integration notes |
 | **[Scoped Storage RFC](docs/rfc-scoped-hybrid-storage.md)** | Future design for global / project / personal scoped storage |
 
@@ -186,13 +197,16 @@ WorthyHall runs **100% locally** on your machine (`127.0.0.1:4310`) with zero te
 | **Storage** | SQLite (WAL + FTS5) + Markdown Archive Vault |
 
 ```sh
-pnpm dev            # Local runner (:4310) + Vite studio (:4311)
-pnpm desktop:dev    # Tauri 2 desktop app in dev mode
-pnpm typecheck      # TypeScript check
-pnpm test           # Vitest suite
-pnpm build          # Production web bundle
-pnpm build:server   # Bundle local runner for desktop packaging
-pnpm desktop:build  # Build Tauri 2 desktop installers
+pnpm dev                  # Local runner (:4310) + Vite studio (:4311)
+pnpm dev:isolated         # Isolated web dev using ./data-test
+pnpm dev:fresh            # Clean ./data-test and start fresh
+pnpm desktop:dev          # Tauri 2 desktop app in dev mode
+pnpm desktop:dev:isolated # Isolated Tauri 2 desktop dev using ./data-test
+pnpm typecheck            # TypeScript check
+pnpm test                 # Vitest suite
+pnpm build                # Production web bundle
+pnpm build:server         # Bundle local runner for desktop packaging
+pnpm desktop:build        # Build Tauri 2 desktop installers
 ```
 
 </details>

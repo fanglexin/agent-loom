@@ -1,13 +1,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const _pathsFile = fileURLToPath(import.meta.url);
+const _pathsDir = path.dirname(_pathsFile);
 
 const envProjectRoot = process.env.WORTHYHALL_ROOT || process.env.AGENT_GUILD_ROOT;
 export const PROJECT_ROOT = envProjectRoot
   ? path.resolve(envProjectRoot)
-  : path.resolve(__dirname, '../..');
+  : path.resolve(_pathsDir, '../..');
 
 export interface GuildPaths {
   projectRoot: string;

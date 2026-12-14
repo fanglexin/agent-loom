@@ -22,7 +22,7 @@ await esbuild.build({
   target: 'node22',
   sourcemap: false,
   banner: {
-    js: "import { createRequire as __agCreateRequire } from 'node:module'; const require = __agCreateRequire(import.meta.url);",
+    js: "import { createRequire as __agCreateRequire } from 'node:module'; import { fileURLToPath as __agFileURLToPath } from 'node:url'; import __agPath from 'node:path'; const require = __agCreateRequire(import.meta.url); const __filename = __agFileURLToPath(import.meta.url); const __dirname = __agPath.dirname(__filename);",
   },
 });
 

@@ -1,6 +1,7 @@
 import { ConfigProvider, Modal } from 'ant-design-vue';
 import { computed, defineComponent, onMounted, ref } from 'vue';
 import {
+  Bot,
   ClipboardCheck,
   GitBranch,
   Layers,
@@ -21,6 +22,7 @@ import { ScheduleDrawer } from './components/workflow/ScheduleDrawer';
 import { useAppearancePrefs } from './composables/useAppearancePrefs';
 import { useGuildStore } from './composables/useGuildStore';
 import { AgentHubView } from './views/AgentHubView';
+import { BotsView } from './views/BotsView';
 import { InterviewView } from './views/InterviewView';
 import { LearningView } from './views/LearningView';
 import { MissionControlView } from './views/MissionControlView';
@@ -43,7 +45,7 @@ const ANT_THEME = {
   },
 };
 
-type TabKey = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
+type TabKey = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'bots' | 'agents';
 
 function getTabMeta(tab: TabKey): { group: string; label: string } {
   switch (tab) {
@@ -57,6 +59,8 @@ function getTabMeta(tab: TabKey): { group: string; label: string } {
       return { group: t('nav.group.workspace'), label: t('nav.interview') };
     case 'learning':
       return { group: t('nav.group.workspace'), label: t('nav.learning') };
+    case 'bots':
+      return { group: t('nav.group.workspace'), label: t('nav.bots') };
     case 'agents':
       return { group: t('nav.group.system'), label: t('nav.agents') };
     default:
@@ -175,6 +179,12 @@ export default defineComponent({
           icon: () => <Sparkles size={15} class="wh-side-item-icon" />,
           badge: evolutionBadge > 0 ? String(evolutionBadge) : undefined,
           badgeTone: 'warn',
+        },
+        {
+          key: 'bots',
+          label: t('nav.bots'),
+          title: t('nav.bots.title'),
+          icon: () => <Bot size={15} class="wh-side-item-icon" />,
         },
       ];
 
@@ -302,6 +312,7 @@ export default defineComponent({
                 {curTab === 'roles' && <RoleLibraryView />}
                 {curTab === 'interview' && <InterviewView />}
                 {curTab === 'learning' && <LearningView />}
+                {curTab === 'bots' && <BotsView />}
                 {curTab === 'agents' && <AgentHubView />}
               </main>
             </div>

@@ -784,3 +784,66 @@ export interface StorageInfo {
     schedules: number;
   };
 }
+
+// ---- Feishu / IM Bot Gateway (v3.7) ----
+
+export type BotPlatform = 'feishu' | 'wecom' | 'weixin';
+
+export type BotChannelStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+export type BotRoomMode = 'mention' | 'discuss';
+
+export interface BotChannelConfig {
+  id: string;
+  platform: BotPlatform;
+  name: string;
+  appId: string;
+  /** Masked secret when returned to frontend; raw secret stored in DB */
+  appSecret?: string;
+  hasAppSecret?: boolean;
+  appSecretMasked?: string;
+  enabled: boolean;
+  status: BotChannelStatus;
+  lastError?: string;
+  defaultSpecialistId?: string;
+  specialistIds?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BotRoomConfig {
+  id: string;
+  channelId: string;
+  chatId: string;
+  chatType: 'group' | 'p2p';
+  title: string;
+  mode: BotRoomMode;
+  specialistIds: string[];
+  defaultSpecialistId?: string;
+  maxDiscussRounds: number;
+  targetRepo?: string;
+  sandbox?: SandboxMode;
+  adminOpenIds: string[];
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BotMessageRecord {
+  id: string;
+  roomId: string;
+  platformMsgId: string;
+  rootId?: string;
+  parentId?: string;
+  senderType: 'user' | 'specialist' | 'system';
+  senderId: string;
+  senderName?: string;
+  specialistId?: string;
+  content: string;
+  engine?: EngineType;
+  durationMs?: number;
+  status: 'pending' | 'done' | 'error' | 'cancelled';
+  errorMessage?: string;
+  createdAt: string;
+}
+

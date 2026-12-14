@@ -85,6 +85,20 @@ fn log_desktop(app: Option<&AppHandle>, msg: &str) {
     }
 }
 
+fn strip_windows_verbatim_prefix(p: PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{}", rest));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    p
+}
+
 fn is_runner_alive() -> bool {
     let addr: SocketAddr = ([127, 0, 0, 1], RUNNER_PORT).into();
     TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
@@ -143,7 +157,7 @@ fn spawn_local_runner(app: &AppHandle) -> Option<Child> {
         return None;
     }
 
-    let data_dir = resolve_data_dir(Some(app));
+    let data_dir = strip_windows_verbatim_prefix(resolve_data_dir(Some(app)));
     let _ = std::fs::create_dir_all(&data_dir);
     let runner_log_path = data_dir.join("runner.log");
     let stdout_cfg = OpenOptions::new()
@@ -159,7 +173,11 @@ fn spawn_local_runner(app: &AppHandle) -> Option<Child> {
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
 
-    let resource_dir = app.path().resource_dir().ok();
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(strip_windows_verbatim_prefix);
     let bundled_runner = resource_dir
         .as_ref()
         .map(|d| d.join("server").join("runner.mjs"))
@@ -167,9 +185,11 @@ fn spawn_local_runner(app: &AppHandle) -> Option<Child> {
 
     let mut cmd = if let Some(runner_script) = bundled_runner {
         let node_bin = resolve_node_executable();
-        let effective_root = resolve_project_root()
-            .or_else(|| resource_dir.clone())
-            .unwrap_or_else(|| data_dir.clone());
+        let effective_root = strip_windows_verbatim_prefix(
+            resolve_project_root()
+                .or_else(|| resource_dir.clone())
+                .unwrap_or_else(|| data_dir.clone()),
+        );
         log_desktop(
             Some(app),
             &format!(

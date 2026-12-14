@@ -26,7 +26,7 @@ import { workflowsApi } from '../api/workflowsApi';
 import { resolveApiUrl } from '../utils/nativeBridge';
 import { t, tx } from '../i18n';
 
-export type GuildTab = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'agents';
+export type GuildTab = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'bots' | 'agents';
 
 export interface LiveInterviewStreamState {
   active: boolean;

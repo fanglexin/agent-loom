@@ -137,6 +137,15 @@ flowchart LR
 - **双引擎同题并发 PK**：同一道题并发跑两个引擎，实时流式对比输出，并永久保存完整不截断的历史回放。
 - **融合孵化下一代**：勾选 1 条历史记录（定向修补短板）或多条跨引擎/跨角色记录（融合取长补短），AI 生成新版 System Prompt 预览，支持原地升级 `v+1` 或孵化为全新独立角色。
 
+### 机器人网关（飞书 / 企业微信 / 个人微信 1v1）
+
+无需公网 IP 或内网穿透，直接从手机或桌面 IM 客户端远程调用本地专家团队：
+
+- **三通道零门槛接入**：支持 **飞书**（`WSClient` 长连接，附一键复制权限 JSON）、**企业微信智能机器人**（WebSocket 长连接，支持微信互通群）以及 **个人微信 1v1**（官方 iLink 协议扫码登录）。
+- **群聊与 1v1 双形态路由**：群聊支持 `@角色名` 精准点名、引用卡片续聊与自由讨论模式（`[PASS]` 静默防刷屏 + `/stop` 急停）；1v1 私聊支持粘性角色、`/roles` 查看列表、`/use <角色>` / `/切换 <角色>` 秒切专家，以及 `/discuss <话题>` 多专家会诊。
+- **零刷屏等待反馈与防抖队列**：飞书收到消息即贴 `🤔` 表情回应（完成后换为 `✅`），个人微信同步「对方正在输入…」；内置 2 秒连发防抖合并与同会话串行 FIFO 队列，消除并发抢答。
+- **预选角色与可编辑读写沙箱**：接入渠道时即可直接预设默认角色，并可按会话选择原生关联仓库目录与 `read-only` / `workspace-write` 读写模式。
+
 ### 三段式受控经验进化
 
 所有人工调优、单聊纠错与互审打回都进入严格的受控进化链路，**绝不私自篡改提示词**：
@@ -162,6 +171,8 @@ flowchart LR
 | **[功能与操作手册](docs/features.md)** | 各页面、抽屉、审校把关与流程操作详解 |
 | **[系统架构](docs/architecture.md)** | 前后端分层、`protocolParser`、`IEngineAdapter`、DAG 状态机与 REST / SSE 清单 |
 | **[存储与进化机制](docs/storage-and-evolution.md)** | SQLite WAL + FTS5、Markdown 永久归档库、`moduleKey` 透明继承与 L3 硬门禁 |
+| **[飞书机器人设计](docs/feishu-bot-design.md)** | 飞书长连接架构、全场景群聊/手机端交互与即时等待反馈设计 |
+| **[微信 1v1 接入方案](docs/wechat-1v1-bot-design.md)** | 个人微信 iLink 扫码协议、粘性角色与群聊/私聊双形态设计 |
 | **[桌面端规划](docs/roadmap-rust-desktop.md)** | Tauri 2 原生桌面套壳与本地集成说明 |
 | **[多作用域存储 RFC](docs/rfc-scoped-hybrid-storage.md)** | 全局 / 项目 / 个人多作用域混合存储演进方案 |
 
@@ -186,13 +197,16 @@ WorthyHall **100% 运行在你自己的电脑上**（`127.0.0.1:4310`），不�
 | **持久化存储** | SQLite（WAL + FTS5）+ Markdown 永久归档库 |
 
 ```sh
-pnpm dev            # 同时启动本地 Runner (:4310) 与 Vite 前端 (:4311)
-pnpm desktop:dev    # 启动 Tauri 2 原生桌面开发模式
-pnpm typecheck      # TypeScript 类型检查
-pnpm test           # 运行 Vitest 测试套件
-pnpm build          # 构建前端生产包
-pnpm build:server   # 打包本地 Runner 供桌面端集成
-pnpm desktop:build  # 构建 Tauri 2 桌面安装包
+pnpm dev                  # 同时启动本地 Runner (:4310) 与 Vite 前端 (:4311)
+pnpm dev:isolated         # 使用独立 ./data-test 目录启动 Web 热更新
+pnpm dev:fresh            # 清空 ./data-test 后以空白环境启动
+pnpm desktop:dev          # 启动 Tauri 2 原生桌面开发模式
+pnpm desktop:dev:isolated # 使用独立 ./data-test 启动 Tauri 2 桌面调试
+pnpm typecheck            # TypeScript 类型检查
+pnpm test                 # 运行 Vitest 测试套件
+pnpm build                # 构建前端生产包
+pnpm build:server         # 打包本地 Runner 供桌面端集成
+pnpm desktop:build        # 构建 Tauri 2 桌面安装包
 ```
 
 </details>
