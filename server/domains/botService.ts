@@ -574,8 +574,11 @@ export class BotService {
 
     if (cmdLower.startsWith('/use ') || cmdLower.startsWith('/切换 ')) {
       const targetName = cleanText.replace(/^\/(use|切换)\s+/i, '').trim();
+      const channel = this.repo.getBotChannel(msg.channelId);
+      const hasChannelWhitelist = Boolean(channel?.specialistIds && channel.specialistIds.length > 0);
       const allHired = this.repo.listSpecialists().filter((s) => s.hireStatus === 'hired');
-      const matched = this.matchSpecialistsInText(`@${targetName}`, pool.length > 0 ? pool : allHired);
+      const searchPool = hasChannelWhitelist && pool.length > 0 ? pool : allHired;
+      const matched = this.matchSpecialistsInText(`@${targetName}`, searchPool);
       const picked = matched[0];
       if (!picked) {
         await adapter?.sendText(
@@ -711,13 +714,22 @@ export class BotService {
     if (pool.length === 0) return;
 
     // Mention / P2P mode
-    let targets = this.matchSpecialistsInText(cleanText, pool);
+    const channel = this.repo.getBotChannel(freshRoom.channelId);
+    const hasChannelWhitelist = Boolean(channel?.specialistIds && channel.specialistIds.length > 0);
+    const mentionText = msg.text !== cleanText ? `${msg.text}\n${cleanText}` : cleanText;
+    let targets = this.matchSpecialistsInText(mentionText, pool);
+    if (targets.length === 0 && !hasChannelWhitelist) {
+      const allHired = this.repo.listSpecialists().filter((s) => s.hireStatus === 'hired');
+      targets = this.matchSpecialistsInText(mentionText, allHired);
+    }
 
     // Quote/reply routing via parentId
     if (targets.length === 0 && msg.parentId) {
       const parentMsg = this.repo.getBotMessageByPlatformId(msg.parentId);
       if (parentMsg?.specialistId) {
-        const quoted = pool.find((s) => s.id === parentMsg.specialistId);
+        const quoted =
+          pool.find((s) => s.id === parentMsg.specialistId) ||
+          (!hasChannelWhitelist ? this.repo.getSpecialist(parentMsg.specialistId) : undefined);
         if (quoted) targets = [quoted];
       }
     }
@@ -737,7 +749,6 @@ export class BotService {
       return;
     }
 
-    const channel = this.repo.getBotChannel(freshRoom.channelId);
     const reactions = [...preAddedReactions];
     if (reactions.length === 0) {
       const reactionId = await adapter?.addReaction(msg.platformMsgId, 'THINKING');

@@ -284,14 +284,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       };
     });
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
 
     const ch = bots.saveChannel({ name: '集贤', appId: 'cli_2', appSecret: 'sec_123456' });
     await bots.connectChannel(ch.id);
@@ -351,14 +351,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       throw new Error('Model quota exceeded');
     });
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
 
     const ch = bots.saveChannel({ name: '集贤', appId: 'cli_3', appSecret: 'sec_123456' });
     await bots.connectChannel(ch.id);
@@ -391,14 +391,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       traceEvents: [],
     }));
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
 
     const ch = bots.saveChannel({
       platform: 'wecom',
@@ -443,14 +443,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       };
     });
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
     const tester = recruitNewSpecialist(repo, {
       personaName: '严衡',
       name: '测试专家',
@@ -512,7 +512,7 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
     expect(adapter.sentCards.some((c) => c.title.includes('严衡') && c.markdown.includes('严衡 的 1v1 专业建议'))).toBe(true);
 
     // 3. 1v1 consultation via /discuss <topic>
-    bots.updateRoom(rooms[0].id, { maxDiscussRounds: 2 });
+    bots.updateRoom(rooms[0].id, { specialistIds: [luban.id, tester.id], maxDiscussRounds: 2 });
     await bots.handleIncomingMessage({
       channelId: ch.id,
       platformMsgId: 'wx_consult_1',
@@ -542,14 +542,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       };
     });
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
 
     const ch = bots.saveChannel({
       platform: 'weixin',
@@ -688,14 +688,14 @@ describe('BotService (Feishu Long-Connection & Group Routing)', () => {
       { debounceMs: 50 },
     );
 
-    recruitNewSpecialist(repo, {
+    const luban = recruitNewSpecialist(repo, {
       personaName: '鲁班',
       name: '架构师',
       roleTitle: '架构师',
       tagline: '架构',
       engine: 'antigravity',
       hireStatus: 'hired',
-    });
+    }).specialist!;
 
     const ch = bots.saveChannel({
       platform: 'weixin',

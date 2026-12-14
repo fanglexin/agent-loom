@@ -6,6 +6,7 @@ import {
   CHIEF_INTERVIEWER_SYSTEM_PROMPT,
   isLegacyChiefInterviewerPrompt,
 } from './builtinPrompts.js';
+import { BUILTIN_GENERAL_ROLES } from './builtinRoles.js';
 import type {
   BotChannelConfig,
   BotMessageRecord,
@@ -382,6 +383,15 @@ export class SqliteGuildRepository implements IGuildRepository {
         }
         this.recordMigration('schema_v3_6_chief_interviewer_prompt');
       });
+    }
+
+    if (!this.hasMigration('seed_builtin_general_roles_v1')) {
+      for (const role of BUILTIN_GENERAL_ROLES) {
+        if (!this.getSpecialist(role.id)) {
+          this.createSpecialist(role);
+        }
+      }
+      this.recordMigration('seed_builtin_general_roles_v1');
     }
   }
 

@@ -847,3 +847,17 @@ export interface BotMessageRecord {
   createdAt: string;
 }
 
+// ---- Workbench Common Preferences (app_settings) ----
+
+export interface WorkbenchPreferences {
+  defaultRepo: string;
+  defaultSandbox: SandboxMode;
+  defaultEffort: 'high' | 'medium' | 'low';
+  defaultTimeoutSec: number;
+  defaultRequireReview: boolean;
+  autoExpandThinking: boolean;
+  enableToastNotifications: boolean;
+  updatedAt?: string;
+}
+
+

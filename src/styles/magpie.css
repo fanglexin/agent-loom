@@ -423,7 +423,7 @@ pre,
 .wh-pill-btn.is-primary {
   background: var(--brand);
   border-color: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
 }
 
 .wh-pill-btn.is-primary:hover:not(:disabled) {
@@ -769,7 +769,7 @@ pre,
 
 .wh-tag.is-brand {
   background: var(--brand);
-  color: #ffffff;
+  color: var(--brand-fg);
 }
 
 /* Quiet Empty State */
@@ -901,6 +901,268 @@ pre,
   font-size: 12px;
   color: var(--text-secondary);
   margin-top: 4px;
+}
+
+/* ---- Topbar Layout Mode ---- */
+.wh-shell.is-topbar .wh-header {
+  gap: 12px;
+}
+
+.wh-topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.wh-topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+
+.wh-topbar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.wh-topbar-item {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: calc(500 + var(--ui-shift, 0));
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.wh-topbar-item:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.wh-topbar-item.is-active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  font-weight: calc(600 + var(--ui-shift, 0));
+}
+
+/* ---- Compact Density Overrides ---- */
+:root[data-density='compact'] .wh-side-item {
+  height: 28px;
+  font-size: 12.5px;
+}
+
+:root[data-density='compact'] .wh-side-group {
+  margin-top: 8px;
+  padding: 4px 8px 2px;
+}
+
+:root[data-density='compact'] .wh-row {
+  padding: 7px 12px;
+}
+
+:root[data-density='compact'] .wh-page-head {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+/* ---- Dark Theme Polish for Native Inputs & Vue Flow ---- */
+:root[data-theme='dark'] .input,
+:root[data-theme='dark'] .select,
+:root[data-theme='dark'] .textarea,
+:root[data-theme='dark'] select,
+:root[data-theme='dark'] input:not([type='checkbox']):not([type='radio']),
+:root[data-theme='dark'] textarea {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme='dark'] .vue-flow__controls-button {
+  background: var(--bg-surface);
+  border-bottom-color: var(--border-hairline);
+  color: var(--text-primary);
+  fill: var(--text-primary);
+}
+
+:root[data-theme='dark'] .vue-flow__controls-button:hover {
+  background: var(--bg-subtle);
+}
+
+:root[data-theme='dark'] .vue-flow__minimap {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+}
+
+/* ---- Settings Modal (Categorized + Preset Cards) ---- */
+.wh-settings-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wh-settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--wh-seg-track);
+}
+
+.wh-settings-tab {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: calc(500 + var(--ui-shift, 0));
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.wh-settings-tab.is-active {
+  background: var(--wh-seg-thumb);
+  color: var(--text-primary);
+  box-shadow: var(--wh-seg-edge);
+  font-weight: calc(600 + var(--ui-shift, 0));
+}
+
+.wh-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wh-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.wh-preset-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.wh-preset-card.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-card);
+}
+
+.wh-preset-preview {
+  height: 38px;
+  border-radius: calc(var(--radius-sm) - 1px);
+  border: 1px solid rgba(128, 128, 128, 0.22);
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wh-preset-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wh-preset-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.wh-preset-title {
+  font-size: 13px;
+  font-weight: calc(600 + var(--ui-shift, 0));
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wh-preset-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.wh-settings-section {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.wh-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--wh-line-2);
+}
+
+.wh-setting-row:last-child {
+  border-bottom: 0;
+}
+
+.wh-setting-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wh-setting-label {
+  font-size: 13px;
+  font-weight: calc(500 + var(--ui-shift, 0));
+  color: var(--text-primary);
+}
+
+.wh-setting-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.wh-setting-control {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wh-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

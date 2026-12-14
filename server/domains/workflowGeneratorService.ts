@@ -86,6 +86,10 @@ function buildFallbackRolePlan(
       for (const kw of lower.split(/[\s,，。、；;+/]+/).filter((w) => w.length >= 2)) {
         if (haystack.includes(kw)) score += 2;
       }
+      for (const tag of sp.specialtyTags || []) {
+        const tl = tag.trim().toLowerCase();
+        if (tl.length >= 2 && lower.includes(tl)) score += 2;
+      }
       if (/架构|方案|设计|规划/.test(idea) && /架构|中书|方案/.test(haystack)) score += 3;
       if (/前端|ui|页面|交互|界面/.test(idea) && /ui|设计|将作|前端/.test(haystack)) score += 3;
       if (/后端|接口|开发|代码|安全|权限/.test(idea) && /工部|安全|开发|领域/.test(haystack)) score += 3;

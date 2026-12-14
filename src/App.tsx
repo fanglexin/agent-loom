@@ -1,4 +1,4 @@
-import { ConfigProvider, Modal } from 'ant-design-vue';
+import { ConfigProvider, theme } from 'ant-design-vue';
 import { computed, defineComponent, onMounted, ref } from 'vue';
 import {
   Bot,
@@ -6,18 +6,19 @@ import {
   GitBranch,
   Layers,
   MessageSquare,
+  Palette,
   Plug,
   RefreshCw,
   Settings,
   Sparkles,
   Users,
 } from 'lucide-vue-next';
-import { antLocale, languagePreference, setLocale, t } from './i18n';
-import type { LanguagePreference } from './i18n';
+import { antLocale, t } from './i18n';
 import { BrandLogo } from './components/BrandLogo';
 import { ConsultDrawer } from './components/consult/ConsultDrawer';
 import { EngineDeviceDrawer } from './components/engine/EngineDeviceDrawer';
 import { CorrectionRefineBar } from './components/learning/CorrectionRefineBar';
+import { SettingsModal } from './components/settings/SettingsModal';
 import { ScheduleDrawer } from './components/workflow/ScheduleDrawer';
 import { useAppearancePrefs } from './composables/useAppearancePrefs';
 import { useGuildStore } from './composables/useGuildStore';
@@ -29,21 +30,8 @@ import { MissionControlView } from './views/MissionControlView';
 import { RoleLibraryView } from './views/RoleLibraryView';
 import { WorkflowHubView } from './views/WorkflowHubView';
 
-const ANT_THEME = {
-  token: {
-    colorPrimary: '#18181b',
-    colorInfo: '#2563eb',
-    colorSuccess: '#059669',
-    colorWarning: '#b45309',
-    colorError: '#dc2626',
-    colorBgLayout: '#fafafa',
-    colorBgContainer: '#ffffff',
-    colorTextBase: '#09090b',
-    borderRadius: 7,
-    fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', system-ui, sans-serif",
-  },
-};
+const FONT_FAMILY =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', system-ui, sans-serif";
 
 type TabKey = 'mission' | 'workflow' | 'roles' | 'interview' | 'learning' | 'bots' | 'agents';
 
@@ -72,9 +60,39 @@ export default defineComponent({
   name: 'App',
   setup() {
     const store = useGuildStore();
-    const { prefs, updateAppearancePrefs } = useAppearancePrefs();
+    const { prefs, updateAppearancePrefs, cycleStylePreset } = useAppearancePrefs();
     const refreshing = ref(false);
     const settingsOpen = ref(false);
+
+    const antTheme = computed(() => {
+      const isDark = prefs.theme === 'dark';
+      const isWarm = prefs.theme === 'warm';
+      const borderRadius = prefs.radiusStyle === 'sharp' ? 4 : prefs.radiusStyle === 'soft' ? 10 : 7;
+      return {
+        algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        token: {
+          colorPrimary: isDark ? '#60a5fa' : isWarm ? '#3b2f24' : '#18181b',
+          colorInfo: isDark ? '#60a5fa' : isWarm ? '#b45309' : '#2563eb',
+          colorSuccess: isDark ? '#34d399' : '#059669',
+          colorWarning: isDark ? '#fbbf24' : '#b45309',
+          colorError: isDark ? '#f87171' : '#dc2626',
+          colorBgLayout: isDark ? '#0b0d11' : isWarm ? '#f5f1e8' : '#fafafa',
+          colorBgContainer: isDark ? '#13161c' : isWarm ? '#fdfaf3' : '#ffffff',
+          colorTextBase: isDark ? '#f4f4f5' : isWarm ? '#2c241b' : '#09090b',
+          borderRadius,
+          fontFamily: FONT_FAMILY,
+        },
+      };
+    });
+
+    function handleCycleStyle(): void {
+      const next = cycleStylePreset();
+      store.showToast(
+        t('settings.styleSwitchedToast', { name: t(`settings.preset.${next.id}.name`) }),
+        2200,
+        true,
+      );
+    }
 
     onMounted(() => {
       void store.bootstrapGuild();
@@ -188,93 +206,150 @@ export default defineComponent({
         },
       ];
 
+      const isTopbar = prefs.navLayout === 'topbar';
+      const currentStyleName =
+        prefs.presetId === 'custom'
+          ? t('settings.preset.customBadge')
+          : t(`settings.preset.${prefs.presetId}.name`);
+
       return (
-        <ConfigProvider locale={antLocale.value} theme={ANT_THEME}>
-          <div class="wh-shell is-sidebar">
-            <aside class="wh-sidebar" aria-label={t('nav.sidebarAria')}>
-              <div class="wh-side-top">
-                <button
-                  type="button"
-                  class="wh-brand-btn"
-                  title={t('app.brandTitle')}
-                  onClick={() => selectTab('workflow')}
-                >
-                  <BrandLogo size={22} />
-                  <span class="wh-brand-name">WorthyHall</span>
-                </button>
-              </div>
-
-              <nav class="wh-side-scroll" aria-label={t('nav.mainAria')}>
-                <div class="wh-side-group">{t('nav.group.workspace')}</div>
-                {navItems.map((item) => (
+        <ConfigProvider locale={antLocale.value} theme={antTheme.value}>
+          <div class={`wh-shell ${isTopbar ? 'is-topbar' : 'is-sidebar'}`}>
+            {!isTopbar && (
+              <aside class="wh-sidebar" aria-label={t('nav.sidebarAria')}>
+                <div class="wh-side-top">
                   <button
-                    key={item.key}
                     type="button"
-                    class={`wh-side-item ${curTab === item.key ? 'is-active' : ''}`}
-                    title={item.title}
-                    onClick={() => selectTab(item.key)}
+                    class="wh-brand-btn"
+                    title={t('app.brandTitle')}
+                    onClick={() => selectTab('workflow')}
                   >
-                    {item.icon()}
-                    <span class="wh-side-item-label">{item.label}</span>
-                    {item.badge && (
-                      <span
-                        class={`wh-side-count ${
-                          item.badgeTone === 'warn' ? 'is-warn' : item.badgeTone === 'info' ? 'is-info' : ''
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
+                    <BrandLogo size={22} />
+                    <span class="wh-brand-name">WorthyHall</span>
                   </button>
-                ))}
+                </div>
 
-                <div class="wh-side-group">{t('nav.group.system')}</div>
-                <button
-                  type="button"
-                  class={`wh-side-item ${curTab === 'agents' ? 'is-active' : ''}`}
-                  title={t('nav.agents.title')}
-                  onClick={() => selectTab('agents')}
-                >
-                  <Plug size={15} class="wh-side-item-icon" />
-                  <span class="wh-side-item-label">{t('nav.agents')}</span>
-                  <span class={`wh-side-count ${readyCount > 0 ? '' : 'is-warn'}`}>{readyCount}</span>
-                </button>
-              </nav>
+                <nav class="wh-side-scroll" aria-label={t('nav.mainAria')}>
+                  <div class="wh-side-group">{t('nav.group.workspace')}</div>
+                  {navItems.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      class={`wh-side-item ${curTab === item.key ? 'is-active' : ''}`}
+                      title={item.title}
+                      onClick={() => selectTab(item.key)}
+                    >
+                      {item.icon()}
+                      <span class="wh-side-item-label">{item.label}</span>
+                      {item.badge && (
+                        <span
+                          class={`wh-side-count ${
+                            item.badgeTone === 'warn' ? 'is-warn' : item.badgeTone === 'info' ? 'is-info' : ''
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  ))}
 
-              <div class="wh-side-foot">
-                <button
-                  type="button"
-                  class={`wh-side-gw ${readyCount > 0 ? '' : 'is-off'}`}
-                  title={t('footer.primaryEngineTitle', { name: primaryEngineLabel.value })}
-                  onClick={() => selectTab('agents')}
-                >
-                  <span class="wh-side-gw-dot" />
-                  <span class="wh-side-gw-text">
-                    {readyCount > 0
-                      ? t('footer.readyCount', { name: primaryEngineLabel.value, count: readyCount })
-                      : t('footer.noReadyEngine')}
-                  </span>
-                </button>
-              </div>
+                  <div class="wh-side-group">{t('nav.group.system')}</div>
+                  <button
+                    type="button"
+                    class={`wh-side-item ${curTab === 'agents' ? 'is-active' : ''}`}
+                    title={t('nav.agents.title')}
+                    onClick={() => selectTab('agents')}
+                  >
+                    <Plug size={15} class="wh-side-item-icon" />
+                    <span class="wh-side-item-label">{t('nav.agents')}</span>
+                    <span class={`wh-side-count ${readyCount > 0 ? '' : 'is-warn'}`}>{readyCount}</span>
+                  </button>
+                </nav>
 
-              <div
-                class="wh-side-edge"
-                role="separator"
-                aria-orientation="vertical"
-                title={t('nav.resizeTitle')}
-                onPointerdown={startSidebarResize}
-              />
-            </aside>
+                <div class="wh-side-foot">
+                  <button
+                    type="button"
+                    class={`wh-side-gw ${readyCount > 0 ? '' : 'is-off'}`}
+                    title={t('footer.primaryEngineTitle', { name: primaryEngineLabel.value })}
+                    onClick={() => selectTab('agents')}
+                  >
+                    <span class="wh-side-gw-dot" />
+                    <span class="wh-side-gw-text">
+                      {readyCount > 0
+                        ? t('footer.readyCount', { name: primaryEngineLabel.value, count: readyCount })
+                        : t('footer.noReadyEngine')}
+                    </span>
+                  </button>
+                </div>
+
+                <div
+                  class="wh-side-edge"
+                  role="separator"
+                  aria-orientation="vertical"
+                  title={t('nav.resizeTitle')}
+                  onPointerdown={startSidebarResize}
+                />
+              </aside>
+            )}
 
             <div class="wh-main-col">
               <header class="wh-header">
-                <div class="wh-header-left">
-                  <div class="wh-crumb" aria-label={t('nav.breadcrumbAria')}>
-                    <span class="wh-crumb-parent">{curMeta.group}</span>
-                    <i class="wh-crumb-sep">/</i>
-                    <span class="wh-crumb-cur">{curMeta.label}</span>
+                {isTopbar ? (
+                  <>
+                    <div class="wh-topbar-brand">
+                      <button
+                        type="button"
+                        class="wh-brand-btn"
+                        title={t('app.brandTitle')}
+                        onClick={() => selectTab('workflow')}
+                      >
+                        <BrandLogo size={20} />
+                        <span class="wh-brand-name">WorthyHall</span>
+                      </button>
+                    </div>
+                    <nav class="wh-topbar-nav" aria-label={t('nav.mainAria')}>
+                      {navItems.map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          class={`wh-topbar-item ${curTab === item.key ? 'is-active' : ''}`}
+                          title={item.title}
+                          onClick={() => selectTab(item.key)}
+                        >
+                          {item.icon()}
+                          <span>{item.label}</span>
+                          {item.badge && (
+                            <span
+                              class={`wh-side-count ${
+                                item.badgeTone === 'warn' ? 'is-warn' : item.badgeTone === 'info' ? 'is-info' : ''
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        class={`wh-topbar-item ${curTab === 'agents' ? 'is-active' : ''}`}
+                        title={t('nav.agents.title')}
+                        onClick={() => selectTab('agents')}
+                      >
+                        <Plug size={15} class="wh-side-item-icon" />
+                        <span>{t('nav.agents')}</span>
+                        <span class={`wh-side-count ${readyCount > 0 ? '' : 'is-warn'}`}>{readyCount}</span>
+                      </button>
+                    </nav>
+                  </>
+                ) : (
+                  <div class="wh-header-left">
+                    <div class="wh-crumb" aria-label={t('nav.breadcrumbAria')}>
+                      <span class="wh-crumb-parent">{curMeta.group}</span>
+                      <i class="wh-crumb-sep">/</i>
+                      <span class="wh-crumb-cur">{curMeta.label}</span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div class="wh-header-actions">
                   <button
@@ -285,6 +360,15 @@ export default defineComponent({
                   >
                     <MessageSquare size={13} />
                     <span>{t('header.consult')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="wh-icon-btn"
+                    title={t('header.quickStyle.title', { name: currentStyleName })}
+                    aria-label={t('header.quickStyle.title', { name: currentStyleName })}
+                    onClick={handleCycleStyle}
+                  >
+                    <Palette size={14} />
                   </button>
                   <button
                     type="button"
@@ -321,27 +405,10 @@ export default defineComponent({
             <ScheduleDrawer />
             <EngineDeviceDrawer />
             <CorrectionRefineBar />
-            <Modal
+            <SettingsModal
               open={settingsOpen.value}
-              title={t('settings.title')}
-              footer={null}
-              width={400}
-              onCancel={() => { settingsOpen.value = false; }}
-            >
-              <div class="wh-language-setting">
-                <label for="app-language">{t('settings.language')}</label>
-                <select
-                  id="app-language"
-                  class="select"
-                  value={languagePreference.value}
-                  onChange={(event) => setLocale((event.target as HTMLSelectElement).value as LanguagePreference)}
-                >
-                  <option value="system">{t('settings.systemLanguage')}</option>
-                  <option value="zh-CN" lang="zh-CN">简体中文</option>
-                  <option value="en-US" lang="en-US">English</option>
-                </select>
-              </div>
-            </Modal>
+              onClose={() => { settingsOpen.value = false; }}
+            />
 
             {store.toastMessage.value && (
               <div class="wh-toast-pill" role="status">

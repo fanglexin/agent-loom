@@ -7,6 +7,7 @@ import type {
   LocalDiscoveryItem,
   StorageInfo,
   ToolchainStatus,
+  WorkbenchPreferences,
 } from '../../shared/types';
 import { requestJson } from './http';
 
@@ -65,6 +66,12 @@ export const systemApi = {
         body: JSON.stringify({ engine }),
       },
     ),
+  getWorkbenchPreferences: () => requestJson<WorkbenchPreferences>('/api/settings/preferences'),
+  updateWorkbenchPreferences: (patch: Partial<WorkbenchPreferences>) =>
+    requestJson<WorkbenchPreferences>('/api/settings/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
   fetchOpenAiModels: (params: {
     baseUrl?: string;
     apiKey?: string;

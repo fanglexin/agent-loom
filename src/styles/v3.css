@@ -841,7 +841,7 @@
 
 .attempt-pill.active {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-fg);
 }
 
 .interview-playback-grid {
@@ -889,7 +889,7 @@
 
 .subtab-btn.active {
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-fg);
 }
 
 .subtab-btn.active .nav-badge {
@@ -962,7 +962,7 @@
   transform: translateX(-50%);
   z-index: 120;
   background: var(--brand);
-  color: #fff;
+  color: var(--brand-fg);
   padding: 9px 16px;
   border-radius: 999px;
   font-size: 12.5px;

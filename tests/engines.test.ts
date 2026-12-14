@@ -194,7 +194,7 @@ describe('Agent Guild v3 — Storage, Pluggable Engines, Role Library & 3-Stage 
 
     const info = repo.getStorageInfo();
     expect(info.migratedFromLegacy).toBe(true);
-    expect(info.counts.specialists).toBe(1);
+    expect(info.counts.specialists).toBe(9);
 
     // Users can delete any role, including chief-interviewer
     expect(repo.deleteSpecialist('chief-interviewer')).toBe(true);

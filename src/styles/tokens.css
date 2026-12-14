@@ -15,6 +15,7 @@
 
   --brand: #18181b;
   --brand-hover: #27272a;
+  --brand-fg: #ffffff;
   --accent: #2563eb;
   --accent-soft: #eff6ff;
 
@@ -63,4 +64,102 @@
   :root {
     --line-clip: clip visible;
   }
+}
+
+/* ---- Theme: Obsidian Dark ---- */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #0b0d11;
+  --bg-surface: #13161c;
+  --bg-subtle: #1b1f27;
+  --bg-hover: #252a35;
+
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --brand: #f4f4f5;
+  --brand-hover: #e4e4e7;
+  --brand-fg: #09090b;
+  --accent: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+
+  --success: #34d399;
+  --success-soft: rgba(16, 185, 129, 0.16);
+  --warning: #fbbf24;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --warning-ring: rgba(251, 191, 36, 0.28);
+  --danger: #f87171;
+  --danger-soft: rgba(239, 68, 68, 0.16);
+  --purple: #a78bfa;
+  --purple-soft: rgba(139, 92, 246, 0.16);
+
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-raised: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+
+  --wh-card-2: #171a22;
+  --wh-line-2: rgba(255, 255, 255, 0.06);
+  --wh-seg-track: #1f242d;
+  --wh-seg-thumb: #2b313d;
+  --wh-seg-edge: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  --wh-ctl-fg: #a1a1aa;
+  --wh-x-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 2l6 6M8 2l-6 6' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* ---- Theme: Warm Paper ---- */
+:root[data-theme='warm'] {
+  color-scheme: light;
+  --bg-canvas: #f5f1e8;
+  --bg-surface: #fdfaf3;
+  --bg-subtle: #ebe5d8;
+  --bg-hover: #dfd7c5;
+
+  --border-hairline: rgba(62, 48, 28, 0.1);
+  --border-strong: rgba(62, 48, 28, 0.2);
+
+  --text-primary: #2c241b;
+  --text-secondary: #5e5040;
+  --text-muted: #847462;
+
+  --brand: #3b2f24;
+  --brand-hover: #524233;
+  --brand-fg: #fdfaf3;
+  --accent: #b45309;
+  --accent-soft: #fef3c7;
+
+  --wh-card-2: #f9f5eb;
+  --wh-line-2: rgba(62, 48, 28, 0.065);
+  --wh-seg-track: #e6dfd0;
+  --wh-seg-thumb: #fdfaf3;
+  --wh-ctl-fg: #5e5040;
+}
+
+/* ---- Radius presets ---- */
+:root[data-radius='sharp'] {
+  --radius-sm: 4px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+}
+
+:root[data-radius='soft'] {
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+}
+
+/* ---- Density & Font Scale presets ---- */
+:root[data-density='compact'] {
+  --wh-top-h: 40px;
+}
+
+:root[data-font-scale='compact'] {
+  font-size: 13px;
+}
+
+:root[data-font-scale='large'] {
+  font-size: 15.5px;
 }

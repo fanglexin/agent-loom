@@ -1,4 +1,4 @@
-import type { DeviceEngineConfig, EngineAdapterKind, EngineType } from '../../../shared/types.js';
+import type { DeviceEngineConfig, EngineAdapterKind, EngineType, WorkbenchPreferences } from '../../../shared/types.js';
 import { discoverInstalledSkills } from '../../domains/skillsCatalog.js';
 import { ALLOWED_ENV_API_KEYS, discoverLocalTools } from '../../engines/localDiscovery.js';
 import { discoverModelsForEngine } from '../../engines/modelDiscovery.js';
@@ -58,6 +58,89 @@ export function registerSystemRoutes(router: HttpRouter, ctx: AppContext): void 
     ctx.repo.setPrimaryEngineId(engineId);
     const status = await ctx.engines.probeToolchain(ctx.repo.listDeviceEngines(), engineId);
     json(200, { ok: true, primaryEngineId: engineId, toolchain: status });
+  });
+
+  const DEFAULT_PREFERENCES: WorkbenchPreferences = {
+    defaultRepo: '',
+    defaultSandbox: 'read-only',
+    defaultEffort: 'high',
+    defaultTimeoutSec: 300,
+    defaultRequireReview: true,
+    autoExpandThinking: false,
+    enableToastNotifications: true,
+  };
+
+  function readWorkbenchPreferences(): WorkbenchPreferences {
+    const raw = ctx.repo.getSetting('workbench_preferences');
+    if (!raw) return { ...DEFAULT_PREFERENCES };
+    try {
+      const parsed = JSON.parse(raw) as Partial<WorkbenchPreferences>;
+      return {
+        defaultRepo: typeof parsed.defaultRepo === 'string' ? parsed.defaultRepo : DEFAULT_PREFERENCES.defaultRepo,
+        defaultSandbox:
+          parsed.defaultSandbox === 'workspace-write' || parsed.defaultSandbox === 'read-only'
+            ? parsed.defaultSandbox
+            : DEFAULT_PREFERENCES.defaultSandbox,
+        defaultEffort:
+          parsed.defaultEffort === 'low' || parsed.defaultEffort === 'medium' || parsed.defaultEffort === 'high'
+            ? parsed.defaultEffort
+            : DEFAULT_PREFERENCES.defaultEffort,
+        defaultTimeoutSec:
+          typeof parsed.defaultTimeoutSec === 'number' && parsed.defaultTimeoutSec >= 30 && parsed.defaultTimeoutSec <= 3600
+            ? Math.round(parsed.defaultTimeoutSec)
+            : DEFAULT_PREFERENCES.defaultTimeoutSec,
+        defaultRequireReview:
+          typeof parsed.defaultRequireReview === 'boolean'
+            ? parsed.defaultRequireReview
+            : DEFAULT_PREFERENCES.defaultRequireReview,
+        autoExpandThinking:
+          typeof parsed.autoExpandThinking === 'boolean'
+            ? parsed.autoExpandThinking
+            : DEFAULT_PREFERENCES.autoExpandThinking,
+        enableToastNotifications:
+          typeof parsed.enableToastNotifications === 'boolean'
+            ? parsed.enableToastNotifications
+            : DEFAULT_PREFERENCES.enableToastNotifications,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
+      };
+    } catch {
+      return { ...DEFAULT_PREFERENCES };
+    }
+  }
+
+  router.get('/api/settings/preferences', ({ json }) => {
+    json(200, readWorkbenchPreferences());
+  });
+
+  router.put('/api/settings/preferences', async ({ readJson, json }) => {
+    const body = (await readJson()) as Partial<WorkbenchPreferences>;
+    const current = readWorkbenchPreferences();
+    const next: WorkbenchPreferences = {
+      defaultRepo: typeof body.defaultRepo === 'string' ? body.defaultRepo.trim() : current.defaultRepo,
+      defaultSandbox:
+        body.defaultSandbox === 'workspace-write' || body.defaultSandbox === 'read-only'
+          ? body.defaultSandbox
+          : current.defaultSandbox,
+      defaultEffort:
+        body.defaultEffort === 'low' || body.defaultEffort === 'medium' || body.defaultEffort === 'high'
+          ? body.defaultEffort
+          : current.defaultEffort,
+      defaultTimeoutSec:
+        typeof body.defaultTimeoutSec === 'number' && Number.isFinite(body.defaultTimeoutSec)
+          ? Math.max(30, Math.min(3600, Math.round(body.defaultTimeoutSec)))
+          : current.defaultTimeoutSec,
+      defaultRequireReview:
+        typeof body.defaultRequireReview === 'boolean' ? body.defaultRequireReview : current.defaultRequireReview,
+      autoExpandThinking:
+        typeof body.autoExpandThinking === 'boolean' ? body.autoExpandThinking : current.autoExpandThinking,
+      enableToastNotifications:
+        typeof body.enableToastNotifications === 'boolean'
+          ? body.enableToastNotifications
+          : current.enableToastNotifications,
+      updatedAt: new Date().toISOString(),
+    };
+    ctx.repo.setSetting('workbench_preferences', JSON.stringify(next));
+    json(200, next);
   });
 
   router.get('/api/storage', ({ json }) => {

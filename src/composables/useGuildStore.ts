@@ -13,6 +13,7 @@ import type {
   StorageInfo,
   ToolchainStatus,
   TraceEvent,
+  WorkbenchPreferences,
   WorkflowRunRecord,
   WorkflowSchedule,
 } from '../../shared/types';
@@ -89,6 +90,16 @@ const consultInitialRepo = ref<string>('');
 const toastMessage = ref<string>('');
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+const workbenchPreferences = ref<WorkbenchPreferences>({
+  defaultRepo: '',
+  defaultSandbox: 'read-only',
+  defaultEffort: 'high',
+  defaultTimeoutSec: 300,
+  defaultRequireReview: true,
+  autoExpandThinking: false,
+  enableToastNotifications: true,
+});
+
 const liveStream = reactive<LiveInterviewStreamState>({
   active: false,
   attemptId: '',
@@ -119,9 +130,10 @@ const consultLiveStream = reactive<{
 
 const latestReminder = ref<CorrectionInboxItem | null>(null);
 
-export function showToast(msg: string, ms: number = 3200): void {
+export function showToast(msg: string, ms: number = 3200, force = false): void {
   toastMessage.value = '';
   if (toastTimer) clearTimeout(toastTimer);
+  if (!force && !workbenchPreferences.value.enableToastNotifications) return;
   void message.info({ content: msg, duration: Math.max(1.5, ms / 1000) });
 }
 
@@ -375,6 +387,20 @@ export async function refreshMissionQueue(): Promise<void> {
   }
 }
 
+export async function refreshWorkbenchPreferences(): Promise<void> {
+  try {
+    workbenchPreferences.value = await systemApi.getWorkbenchPreferences();
+  } catch {
+    // keep defaults if endpoint unavailable
+  }
+}
+
+export async function updateWorkbenchPreferences(patch: Partial<WorkbenchPreferences>): Promise<WorkbenchPreferences> {
+  const saved = await systemApi.updateWorkbenchPreferences(patch);
+  workbenchPreferences.value = saved;
+  return saved;
+}
+
 export async function bootstrapGuild(): Promise<void> {
   await Promise.all([
     refreshSpecialists(),
@@ -387,6 +413,7 @@ export async function bootstrapGuild(): Promise<void> {
     refreshArtifactCounts(),
     refreshSchedules(),
     refreshMissionQueue(),
+    refreshWorkbenchPreferences(),
   ]);
   connectGuildEvents();
 }
@@ -568,6 +595,7 @@ export function useGuildStore() {
     consultInitialRepo,
     consultLiveStream,
     toastMessage,
+    workbenchPreferences,
     liveStream,
     nodeStreamMap,
     latestReminder,
@@ -593,6 +621,8 @@ export function useGuildStore() {
     refreshArtifactCounts,
     refreshSchedules,
     refreshMissionQueue,
+    refreshWorkbenchPreferences,
+    updateWorkbenchPreferences,
     bootstrapGuild,
   };
 }
