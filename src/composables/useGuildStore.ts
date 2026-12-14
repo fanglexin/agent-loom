@@ -340,7 +340,7 @@ export async function refreshWorkflows(): Promise<void> {
 }
 
 export async function refreshRuns(): Promise<void> {
-  runs.value = await workflowsApi.listRuns();
+  runs.value = await workflowsApi.listRuns({ archived: 'exclude', limit: 200 });
 }
 
 export async function refreshMemory(): Promise<void> {

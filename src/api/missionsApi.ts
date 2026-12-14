@@ -1,6 +1,7 @@
 import type {
   HarnessErrorStat,
   MissionQueueSnapshot,
+  PagedRunsResult,
   ProjectVerificationProfile,
   PromptMode,
   VerificationConfig,
@@ -59,6 +60,41 @@ export const missionsApi = {
     requestJson<{ ok: boolean; id: string }>(`/api/runs/${runId}/cancel-queue`, { method: 'POST' }),
   prioritize: (runId: string) =>
     requestJson<{ ok: boolean; id: string }>(`/api/runs/${runId}/prioritize`, { method: 'POST' }),
+  listRunsPaged: (opts?: {
+    workflowId?: string;
+    q?: string;
+    status?: string;
+    includeDryRun?: boolean;
+    archived?: 'exclude' | 'only' | 'all';
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (opts?.workflowId) qs.set('workflowId', opts.workflowId);
+    if (opts?.q?.trim()) qs.set('q', opts.q.trim());
+    if (opts?.status && opts.status !== 'all') qs.set('status', opts.status);
+    if (opts?.includeDryRun !== undefined) qs.set('includeDryRun', opts.includeDryRun ? '1' : '0');
+    if (opts?.archived) qs.set('archived', opts.archived);
+    if (opts?.limit) qs.set('limit', String(opts.limit));
+    if (opts?.offset !== undefined) qs.set('offset', String(opts.offset));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<PagedRunsResult>(`/api/missions/runs${suffix}`);
+  },
+  archiveRun: (runId: string, archived = true) =>
+    requestJson<WorkflowRunRecord>(`/api/runs/${encodeURIComponent(runId)}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({ archived }),
+    }),
+  archiveCompleted: (statuses?: Array<'passed' | 'failed' | 'degraded' | 'aborted'>) =>
+    requestJson<{ ok: boolean; archivedCount: number }>('/api/missions/archive-completed', {
+      method: 'POST',
+      body: JSON.stringify({ statuses }),
+    }),
+  retryRun: (runId: string) =>
+    requestJson<WorkflowRunRecord>(`/api/runs/${encodeURIComponent(runId)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   getProjectVerificationProfile: (projectRepo: string) =>
     requestJson<ProjectVerificationProfile | null>(
       `/api/projects/verification-profile?projectRepo=${encodeURIComponent(projectRepo)}`,

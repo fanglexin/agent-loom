@@ -91,15 +91,22 @@ export function registerWorkflowRoutes(router: HttpRouter, ctx: AppContext): voi
   router.get('/api/runs', ({ url, json }) => {
     const limitParam = Number(url.searchParams.get('limit') || 40);
     const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, limitParam)) : 40;
+    const offsetParam = Number(url.searchParams.get('offset') || 0);
+    const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0;
     const workflowId = url.searchParams.get('workflowId') || undefined;
     const q = url.searchParams.get('q') || undefined;
     const status = url.searchParams.get('status') || undefined;
+    const archivedParam = url.searchParams.get('archived');
+    const archived =
+      archivedParam === 'only' || archivedParam === 'all' || archivedParam === 'exclude'
+        ? archivedParam
+        : undefined;
     const includeDryRunParam = url.searchParams.get('includeDryRun');
     const includeDryRun =
       includeDryRunParam === null
         ? true
         : includeDryRunParam !== '0' && includeDryRunParam !== 'false';
-    json(200, ctx.repo.listRuns({ workflowId, q, status, includeDryRun, limit }));
+    json(200, ctx.repo.listRuns({ workflowId, q, status, includeDryRun, archived, limit, offset }));
   });
 
   router.get('/api/workflows/:id/nodes/:nodeId/history', ({ params, url, json }) => {

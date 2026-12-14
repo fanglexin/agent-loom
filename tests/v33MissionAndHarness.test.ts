@@ -360,4 +360,57 @@ describe('Agent Guild v3.3 — Native Prompt, Verification Harness & Task Queue'
       repo.close();
     }
   });
+
+  it('Phase 4: supports run archiving, batch archiving by status, and server-side pagination', () => {
+    const { dir, repo } = createTempEnv();
+    try {
+      const baseTime = Date.now();
+      const statuses = ['passed', 'passed', 'failed', 'aborted', 'passed'] as const;
+      statuses.forEach((st, idx) => {
+        repo.saveRun({
+          id: `run-page-${idx + 1}`,
+          workflowId: 'wf-test',
+          workflowName: `任务 ${idx + 1}`,
+          requirement: `需求 ${idx + 1}`,
+          targetRepo: dir,
+          mode: 'full',
+          executionMode: 'dry_run',
+          status: st,
+          startedAt: new Date(baseTime + idx * 1000).toISOString(),
+          finishedAt: new Date(baseTime + idx * 1000 + 500).toISOString(),
+          artifactsDir: dir,
+          nodes: {},
+          lessonsLearned: 0,
+        });
+      });
+
+      // Unarchived pagination: 5 total, page size 2
+      const p1 = repo.listRunsPaged({ archived: 'exclude', limit: 2, offset: 0 });
+      const p2 = repo.listRunsPaged({ archived: 'exclude', limit: 2, offset: 2 });
+      expect(p1.total).toBe(5);
+      expect(p1.items.map((r) => r.id)).toEqual(['run-page-5', 'run-page-4']);
+      expect(p2.items.map((r) => r.id)).toEqual(['run-page-3', 'run-page-2']);
+
+      // Batch archive passed runs (3 of them)
+      const archivedCount = repo.archiveRunsByStatus(['passed']);
+      expect(archivedCount).toBe(3);
+
+      const activeAfter = repo.listRunsPaged({ archived: 'exclude', limit: 10, offset: 0 });
+      expect(activeAfter.total).toBe(2);
+      expect(activeAfter.items.map((r) => r.id)).toEqual(['run-page-4', 'run-page-3']);
+
+      const archivedList = repo.listRunsPaged({ archived: 'only', limit: 2, offset: 0 });
+      expect(archivedList.total).toBe(3);
+      expect(archivedList.items.length).toBe(2);
+      expect(archivedList.items[0].archivedAt).toBeTruthy();
+
+      // Restore one archived run
+      const restored = repo.setRunArchived('run-page-1', false);
+      expect(restored?.archivedAt).toBeUndefined();
+      expect(repo.listRunsPaged({ archived: 'only', limit: 10, offset: 0 }).total).toBe(2);
+      expect(repo.listRunsPaged({ archived: 'exclude', limit: 10, offset: 0 }).total).toBe(3);
+    } finally {
+      repo.close();
+    }
+  });
 });

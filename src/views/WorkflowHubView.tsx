@@ -173,6 +173,7 @@ export const WorkflowHubView = defineComponent({
         workflowRuns.value = await workflowsApi.listRuns({
           workflowId: id,
           includeDryRun: true,
+          archived: 'all',
           limit: 120,
         });
       } catch {
@@ -1727,7 +1728,7 @@ export const WorkflowHubView = defineComponent({
                   </div>
                 )}
                 {!isRunView && selectedEdge.value ? (
-                  <div class="canvas-edge-hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff;border:1px solid #cbd5e1;color:var(--text-primary);padding:7px 10px;border-radius:8px;box-shadow:0 4px 12px rgba(15,23,42,0.08);">
+                  <div class="canvas-edge-hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg-surface);border:1px solid var(--border-strong);color:var(--text-primary);padding:7px 10px;border-radius:8px;box-shadow:var(--shadow-raised);">
                     <strong style="font-size:12px;">
                       🔗{' '}
                       {selectedEdge.value.source === START_NODE_ID

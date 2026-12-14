@@ -335,7 +335,7 @@ export const WorkflowListView = defineComponent({
             {tx('⚑ 待我处理（补充/审校/仲裁）', '⚑ Needs Action')}{' '}
             <span
               class="nav-badge tabular"
-              style={actionCount.value > 0 ? 'background:#fef3c7;color:#92400e;' : ''}
+              style={actionCount.value > 0 ? 'background:var(--warning-soft);color:var(--warning);' : ''}
             >
               {actionCount.value}
             </span>

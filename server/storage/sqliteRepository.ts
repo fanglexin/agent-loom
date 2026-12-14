@@ -201,6 +201,7 @@ export class SqliteGuildRepository implements IGuildRepository {
     this.ensureColumn('workflow_runs', 'verification_json', 'TEXT');
     this.ensureColumn('workflow_runs', 'parent_batch_id', 'TEXT');
     this.ensureColumn('workflow_runs', 'queue_reason', 'TEXT');
+    this.ensureColumn('workflow_runs', 'archived_at', 'TEXT');
 
     this.ensureColumn('lessons', 'module_key', 'TEXT');
     this.ensureColumn('correction_inbox', 'module_key', 'TEXT');
@@ -1069,25 +1070,17 @@ export class SqliteGuildRepository implements IGuildRepository {
       verification: parseJson<VerificationConfig | undefined>(row.verification_json, undefined),
       parentBatchId: row.parent_batch_id ? String(row.parent_batch_id) : undefined,
       queueReason: row.queue_reason ? String(row.queue_reason) : undefined,
+      archivedAt: row.archived_at ? String(row.archived_at) : undefined,
     };
   }
 
-  listRuns(
-    limitOrFilter:
-      | number
-      | {
-          workflowId?: string;
-          q?: string;
-          status?: string;
-          includeDryRun?: boolean;
-          limit?: number;
-        } = 40,
-  ): WorkflowRunRecord[] {
-    const filter =
-      typeof limitOrFilter === 'number'
-        ? { limit: limitOrFilter }
-        : limitOrFilter || {};
-    const limit = Math.max(1, Math.min(200, filter.limit ?? 40));
+  private buildRunFilterWhere(filter: {
+    workflowId?: string;
+    q?: string;
+    status?: string;
+    includeDryRun?: boolean;
+    archived?: 'exclude' | 'only' | 'all';
+  }): { whereSql: string; params: Array<string | number> } {
     const where: string[] = [];
     const params: Array<string | number> = [];
 
@@ -1098,11 +1091,19 @@ export class SqliteGuildRepository implements IGuildRepository {
     if (filter.includeDryRun === false) {
       where.push("execution_mode != 'dry_run'");
     }
+    const archivedMode = filter.archived ?? 'exclude';
+    if (archivedMode === 'exclude') {
+      where.push('archived_at IS NULL');
+    } else if (archivedMode === 'only') {
+      where.push('archived_at IS NOT NULL');
+    }
     if (filter.status && filter.status !== 'all') {
       if (filter.status === 'action') {
         where.push("status IN ('waiting_approval', 'waiting_input')");
       } else if (filter.status === 'failed_or_aborted') {
         where.push("status IN ('failed', 'aborted')");
+      } else if (filter.status === 'blocked') {
+        where.push("status IN ('waiting_input', 'failed', 'degraded', 'aborted')");
       } else {
         where.push('status = ?');
         params.push(filter.status);
@@ -1116,11 +1117,86 @@ export class SqliteGuildRepository implements IGuildRepository {
       params.push(like, like, like, like);
     }
 
-    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    return {
+      whereSql: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '',
+      params,
+    };
+  }
+
+  listRuns(
+    limitOrFilter:
+      | number
+      | {
+          workflowId?: string;
+          q?: string;
+          status?: string;
+          includeDryRun?: boolean;
+          archived?: 'exclude' | 'only' | 'all';
+          limit?: number;
+          offset?: number;
+        } = 40,
+  ): WorkflowRunRecord[] {
+    const filter =
+      typeof limitOrFilter === 'number'
+        ? { limit: limitOrFilter }
+        : limitOrFilter || {};
+    const limit = Math.max(1, Math.min(200, filter.limit ?? 40));
+    const offset = Math.max(0, Number(filter.offset ?? 0));
+    const { whereSql, params } = this.buildRunFilterWhere(filter);
     const rows = this.db
-      .prepare(`SELECT * FROM workflow_runs ${whereSql} ORDER BY started_at DESC LIMIT ?`)
-      .all(...params, limit) as Record<string, unknown>[];
+      .prepare(`SELECT * FROM workflow_runs ${whereSql} ORDER BY started_at DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as Record<string, unknown>[];
     return rows.map((r) => this.hydrateRun(r));
+  }
+
+  listRunsPaged(
+    filter: {
+      workflowId?: string;
+      q?: string;
+      status?: string;
+      includeDryRun?: boolean;
+      archived?: 'exclude' | 'only' | 'all';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): { items: WorkflowRunRecord[]; total: number; limit: number; offset: number } {
+    const limit = Math.max(1, Math.min(200, filter.limit ?? 20));
+    const offset = Math.max(0, Number(filter.offset ?? 0));
+    const { whereSql, params } = this.buildRunFilterWhere(filter);
+    const countRow = this.db
+      .prepare(`SELECT COUNT(*) AS c FROM workflow_runs ${whereSql}`)
+      .get(...params) as { c?: number } | undefined;
+    const total = Number(countRow?.c || 0);
+    const rows = this.db
+      .prepare(`SELECT * FROM workflow_runs ${whereSql} ORDER BY started_at DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, offset) as Record<string, unknown>[];
+    return {
+      items: rows.map((r) => this.hydrateRun(r)),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  setRunArchived(runId: string, archived: boolean): WorkflowRunRecord | undefined {
+    const archivedAt = archived ? new Date().toISOString() : null;
+    const res = this.db
+      .prepare('UPDATE workflow_runs SET archived_at = ? WHERE id = ?')
+      .run(archivedAt, runId);
+    if (res.changes === 0) return undefined;
+    return this.getRun(runId);
+  }
+
+  archiveRunsByStatus(statuses: WorkflowRunRecord['status'][]): number {
+    if (statuses.length === 0) return 0;
+    const placeholders = statuses.map(() => '?').join(', ');
+    const archivedAt = new Date().toISOString();
+    const res = this.db
+      .prepare(
+        `UPDATE workflow_runs SET archived_at = ? WHERE archived_at IS NULL AND status IN (${placeholders})`,
+      )
+      .run(archivedAt, ...statuses);
+    return Number(res.changes || 0);
   }
 
   getRun(runId: string): WorkflowRunRecord | undefined {
@@ -1138,8 +1214,8 @@ export class SqliteGuildRepository implements IGuildRepository {
             id, workflow_id, workflow_name, requirement, target_repo, mode,
             entry_node_id, execution_mode, status, pending_approval_node_id,
             started_at, finished_at, artifacts_dir, lessons_learned,
-            priority, prompt_mode, verification_json, parent_batch_id, queue_reason
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            priority, prompt_mode, verification_json, parent_batch_id, queue_reason, archived_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             status = excluded.status,
             pending_approval_node_id = excluded.pending_approval_node_id,
@@ -1149,7 +1225,8 @@ export class SqliteGuildRepository implements IGuildRepository {
             prompt_mode = excluded.prompt_mode,
             verification_json = excluded.verification_json,
             parent_batch_id = excluded.parent_batch_id,
-            queue_reason = excluded.queue_reason
+            queue_reason = excluded.queue_reason,
+            archived_at = COALESCE(excluded.archived_at, workflow_runs.archived_at)
         `)
         .run(
           run.id,
@@ -1171,6 +1248,7 @@ export class SqliteGuildRepository implements IGuildRepository {
           run.verification ? JSON.stringify(run.verification) : null,
           run.parentBatchId || null,
           run.queueReason || null,
+          run.archivedAt || null,
         );
 
       const nodeStmt = this.db.prepare(`

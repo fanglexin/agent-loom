@@ -60,13 +60,13 @@ export default defineComponent({
   name: 'App',
   setup() {
     const store = useGuildStore();
-    const { prefs, updateAppearancePrefs, cycleStylePreset } = useAppearancePrefs();
+    const { prefs, resolvedTheme, updateAppearancePrefs, cycleStylePreset } = useAppearancePrefs();
     const refreshing = ref(false);
     const settingsOpen = ref(false);
 
     const antTheme = computed(() => {
-      const isDark = prefs.theme === 'dark';
-      const isWarm = prefs.theme === 'warm';
+      const isDark = resolvedTheme.value === 'dark';
+      const isWarm = resolvedTheme.value === 'warm';
       const borderRadius = prefs.radiusStyle === 'sharp' ? 4 : prefs.radiusStyle === 'soft' ? 10 : 7;
       return {
         algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
@@ -210,7 +210,9 @@ export default defineComponent({
       const currentStyleName =
         prefs.presetId === 'custom'
           ? t('settings.preset.customBadge')
-          : t(`settings.preset.${prefs.presetId}.name`);
+          : prefs.presetId === 'system'
+            ? t('settings.theme.system')
+            : t(`settings.preset.${prefs.presetId}.name`);
 
       return (
         <ConfigProvider locale={antLocale.value} theme={antTheme.value}>

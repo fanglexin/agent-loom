@@ -1,5 +1,7 @@
-import { Button, Drawer, Input, InputNumber, Modal, Select, Switch, Tag } from 'ant-design-vue';
+import { Button, Drawer, Input, InputNumber, Modal, Pagination, Popconfirm, Select, Switch, Tag } from 'ant-design-vue';
 import {
+  Archive,
+  ArchiveRestore,
   CheckCircle2,
   Clock,
   FolderOpen,
@@ -8,6 +10,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Square,
@@ -56,27 +59,77 @@ export const MissionControlView = defineComponent({
 
     // Detail drawer
     const inspectingRunId = ref<string>('');
-    const inspectingRun = computed(() =>
-      store.runs.value.find((r) => r.id === inspectingRunId.value) || null,
+    const inspectingRun = computed(
+      () =>
+        store.runs.value.find((r) => r.id === inspectingRunId.value) ||
+        archivedRuns.value.find((r) => r.id === inspectingRunId.value) ||
+        null,
     );
+
+    // Per-column pagination
+    const COLUMN_PAGE_SIZE = 10;
+    const colPage = ref({
+      queued: 1,
+      active: 1,
+      review: 1,
+      blocked: 1,
+    });
+
+    function getPagedColumn(items: WorkflowRunRecord[], key: keyof typeof colPage.value) {
+      const totalPages = Math.max(1, Math.ceil(items.length / COLUMN_PAGE_SIZE));
+      const page = Math.min(colPage.value[key], totalPages);
+      if (page !== colPage.value[key]) {
+        colPage.value[key] = page;
+      }
+      const start = (page - 1) * COLUMN_PAGE_SIZE;
+      return {
+        page,
+        items: items.slice(start, start + COLUMN_PAGE_SIZE),
+      };
+    }
+
+    // Archived drawer & server-side pagination
+    const archivedDrawerOpen = ref(false);
+    const archivedLoading = ref(false);
+    const archivedRuns = ref<WorkflowRunRecord[]>([]);
+    const archivedTotal = ref(0);
+    const archivedPage = ref(1);
+    const archivedPageSize = ref(10);
+    const archivedQuery = ref('');
+    const archivedStatusFilter = ref<'all' | 'passed' | 'failed_or_aborted'>('all');
 
     const queuedRuns = computed(() =>
       store.runs.value
-        .filter((r) => r.status === 'queued')
+        .filter((r) => !r.archivedAt && r.status === 'queued')
         .sort((a, b) => (b.priority || 0) - (a.priority || 0)),
     );
     const activeRuns = computed(() =>
-      store.runs.value.filter((r) => r.status === 'running' || r.status === 'verifying'),
+      store.runs.value.filter((r) => !r.archivedAt && (r.status === 'running' || r.status === 'verifying')),
     );
     const readyForReviewRuns = computed(() =>
-      store.runs.value
-        .filter((r) => r.status === 'waiting_approval' || r.status === 'passed')
-        .slice(0, 30),
+      store.runs.value.filter(
+        (r) => !r.archivedAt && (r.status === 'waiting_approval' || r.status === 'passed'),
+      ),
     );
     const blockedRuns = computed(() =>
-      store.runs.value
-        .filter((r) => r.status === 'waiting_input' || r.status === 'failed' || r.status === 'degraded' || r.status === 'aborted')
-        .slice(0, 30),
+      store.runs.value.filter(
+        (r) =>
+          !r.archivedAt &&
+          (r.status === 'waiting_input' ||
+            r.status === 'failed' ||
+            r.status === 'degraded' ||
+            r.status === 'aborted'),
+      ),
+    );
+
+    const archivablePassedCount = computed(
+      () => readyForReviewRuns.value.filter((r) => r.status === 'passed').length,
+    );
+    const archivableBlockedCount = computed(
+      () =>
+        blockedRuns.value.filter(
+          (r) => r.status === 'failed' || r.status === 'degraded' || r.status === 'aborted',
+        ).length,
     );
 
     async function loadInitial(): Promise<void> {
@@ -98,7 +151,36 @@ export const MissionControlView = defineComponent({
       if (!selectedWorkflowId.value && store.workflows.value.length > 0) {
         selectedWorkflowId.value = store.workflows.value[0].id;
       }
-      await Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
+      await Promise.all([store.refreshRuns(), store.refreshMissionQueue(), refreshArchivedCount()]);
+    }
+
+    async function refreshArchivedCount(): Promise<void> {
+      try {
+        const res = await missionsApi.listRunsPaged({ archived: 'only', limit: 1, offset: 0 });
+        archivedTotal.value = res.total;
+      } catch {
+        // ignore
+      }
+    }
+
+    async function loadArchivedRuns(resetPage = false): Promise<void> {
+      if (resetPage) archivedPage.value = 1;
+      archivedLoading.value = true;
+      try {
+        const res = await missionsApi.listRunsPaged({
+          archived: 'only',
+          q: archivedQuery.value.trim() || undefined,
+          status: archivedStatusFilter.value,
+          limit: archivedPageSize.value,
+          offset: (archivedPage.value - 1) * archivedPageSize.value,
+        });
+        archivedRuns.value = res.items;
+        archivedTotal.value = res.total;
+      } catch (err) {
+        store.showToast(tx(`加载归档记录失败：${(err as Error).message}`, `Failed to load archived runs: ${(err as Error).message}`));
+      } finally {
+        archivedLoading.value = false;
+      }
     }
 
     onMounted(() => {
@@ -331,6 +413,59 @@ export const MissionControlView = defineComponent({
       }
     }
 
+    async function handleArchiveRun(runId: string, archived: boolean, e?: Event): Promise<void> {
+      e?.stopPropagation();
+      try {
+        await missionsApi.archiveRun(runId, archived);
+        if (archived) {
+          store.runs.value = store.runs.value.filter((r) => r.id !== runId);
+          if (inspectingRunId.value === runId) inspectingRunId.value = '';
+          store.showToast(tx('已归档任务', 'Task archived'));
+        } else {
+          await store.refreshRuns();
+          store.showToast(tx('已恢复任务到看板', 'Task restored to board'));
+        }
+        await refreshArchivedCount();
+        if (archivedDrawerOpen.value) {
+          await loadArchivedRuns();
+        }
+      } catch (err) {
+        store.showToast(tx(`归档操作失败：${(err as Error).message}`, `Archive operation failed: ${(err as Error).message}`));
+      }
+    }
+
+    async function handleArchiveCompleted(
+      statuses: Array<'passed' | 'failed' | 'degraded' | 'aborted'>,
+    ): Promise<void> {
+      try {
+        const res = await missionsApi.archiveCompleted(statuses);
+        store.showToast(
+          tx(`已归档 ${res.archivedCount} 条任务`, `Archived ${res.archivedCount} task(s)`),
+        );
+        await Promise.all([store.refreshRuns(), refreshArchivedCount()]);
+        if (archivedDrawerOpen.value) {
+          await loadArchivedRuns();
+        }
+      } catch (err) {
+        store.showToast(tx(`批量归档失败：${(err as Error).message}`, `Batch archive failed: ${(err as Error).message}`));
+      }
+    }
+
+    async function handleRetryRun(runId: string, e?: Event): Promise<void> {
+      e?.stopPropagation();
+      try {
+        await missionsApi.retryRun(runId);
+        store.showToast(tx('已重新入队执行', 'Re-enqueued task'));
+        await Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
+      } catch (err) {
+        store.showToast(tx(`重试入队失败：${(err as Error).message}`, `Retry failed: ${(err as Error).message}`));
+      }
+    }
+
+    function isTerminalStatus(status: WorkflowRunRecord['status']): boolean {
+      return status === 'passed' || status === 'failed' || status === 'degraded' || status === 'aborted';
+    }
+
     function renderRunCard(run: WorkflowRunRecord) {
       const nodes = Object.values(run.nodes || {});
       const totalVerifyRounds = nodes.reduce((sum, n) => sum + (n.verificationRounds?.length || 0), 0);
@@ -344,15 +479,15 @@ export const MissionControlView = defineComponent({
         <div
           key={run.id}
           onClick={() => (inspectingRunId.value = run.id)}
-          style="background:#fff;border:1px solid #e4e4e7;border-radius:10px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:border-color 0.15s;"
+          style="background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:10px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:border-color 0.15s;"
         >
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <span style="font-weight:600;font-size:13px;color:#09090b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span style="font-weight:600;font-size:13px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
               {run.workflowName}
             </span>
             <div style="display:flex;gap:4px;flex-shrink:0;">
               <Tag color={run.promptMode === 'structured' ? 'blue' : 'green'} style="margin:0;font-size:11px;">
-                {run.promptMode === 'structured' ? tx('契约', 'Structured') : 'Native'}
+                {run.promptMode === 'structured' ? tx('契约', 'Structured') : tx('原生', 'Native')}
               </Tag>
               {run.executionMode === 'dry_run' && (
                 <Tag color="default" style="margin:0;font-size:11px;">
@@ -362,11 +497,11 @@ export const MissionControlView = defineComponent({
             </div>
           </div>
 
-          <div style="font-size:12px;color:#3f3f46;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+          <div style="font-size:12px;color:var(--text-secondary);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
             {run.requirement}
           </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#71717a;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-muted);">
             <span title={run.targetRepo} style="display:inline-flex;align-items:center;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
               <FolderOpen size={12} /> {repoLabel}
             </span>
@@ -374,7 +509,7 @@ export const MissionControlView = defineComponent({
           </div>
 
           {run.status === 'queued' && run.queueReason && (
-            <div style="font-size:11px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:4px 8px;">
+            <div style="font-size:11px;color:var(--warning);background:var(--warning-soft);border:1px solid var(--warning-ring);border-radius:6px;padding:4px 8px;">
               ⏳ {run.queueReason}
             </div>
           )}
@@ -383,8 +518,8 @@ export const MissionControlView = defineComponent({
             <div
               style={`font-size:11px;border-radius:6px;padding:4px 8px;display:flex;align-items:center;gap:5px;${
                 allVerifiedPass
-                  ? 'background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;'
-                  : 'background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;'
+                  ? 'background:var(--success-soft);color:var(--success);border:1px solid color-mix(in srgb, var(--success) 35%, transparent);'
+                  : 'background:var(--danger-soft);color:var(--danger);border:1px solid color-mix(in srgb, var(--danger) 35%, transparent);'
               }`}
             >
               <ShieldCheck size={12} />
@@ -396,7 +531,7 @@ export const MissionControlView = defineComponent({
             </div>
           )}
 
-          <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:2px;">
+          <div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:2px;flex-wrap:wrap;">
             {run.status === 'queued' && (
               <>
                 <Button size="small" onClick={(e: Event) => handlePrioritize(run.id, e)}>
@@ -412,7 +547,7 @@ export const MissionControlView = defineComponent({
                 <Square size={11} style="margin-right:3px;" /> {tx('中止', 'Abort')}
               </Button>
             )}
-            {run.status === 'waiting_approval' && (
+            {(run.status === 'waiting_approval' || run.status === 'waiting_input') && (
               <Button
                 size="small"
                 type="primary"
@@ -421,8 +556,20 @@ export const MissionControlView = defineComponent({
                   store.openWorkflowDetail(run.workflowId, run.pendingApprovalNodeId, { runId: run.id, mode: 'run' });
                 }}
               >
-                {tx('去把关', 'Review')}
+                {run.status === 'waiting_approval' ? tx('去把关', 'Review') : tx('去处理', 'Resolve')}
               </Button>
+            )}
+            {isTerminalStatus(run.status) && (
+              <>
+                <Button size="small" onClick={(e: Event) => handleRetryRun(run.id, e)}>
+                  <RotateCcw size={11} style="margin-right:3px;vertical-align:-1px;" />
+                  {run.status === 'passed' ? tx('再跑', 'Re-run') : tx('重试', 'Retry')}
+                </Button>
+                <Button size="small" onClick={(e: Event) => handleArchiveRun(run.id, true, e)}>
+                  <Archive size={11} style="margin-right:3px;vertical-align:-1px;" />
+                  {tx('归档', 'Archive')}
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -434,19 +581,19 @@ export const MissionControlView = defineComponent({
       const run = inspectingRun.value;
 
       return (
-        <div style="height:100%;display:flex;flex-direction:column;background:#fafafa;overflow:hidden;">
+        <div style="flex:1;min-width:0;width:100%;height:100%;display:flex;flex-direction:column;background:var(--bg-canvas);overflow:hidden;">
           {/* Header & Engine Concurrency Bar */}
-          <div style="padding:16px 20px;background:#fff;border-bottom:1px solid #e4e4e7;display:flex;flex-direction:column;gap:12px;">
+          <div style="padding:16px 20px;background:var(--bg-surface);border-bottom:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <div>
-                <div style="font-size:18px;font-weight:700;color:#09090b;display:flex;align-items:center;gap:8px;">
+                <div style="font-size:18px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;">
                   <Layers size={18} />
                   <span>{tx('总控看板（Mission Control）', 'Mission Control')}</span>
                   <Tag color="green" style="margin:0;font-weight:500;">
                     {tx('默认 Native 原生模式 · 并发调度', 'Native Mode · Concurrent Dispatch')}
                   </Tag>
                 </div>
-                <div style="font-size:12px;color:#71717a;margin-top:2px;">
+                <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
                   {tx(
                     '批量派发同/多目录任务 · 引擎并发池限流 + 同目录写防撞锁 · 确定性验收自动自修闭环',
                     'Batch-dispatch across repos · Engine concurrency pools + directory write locks · Deterministic verification & auto-fix loop',
@@ -485,7 +632,17 @@ export const MissionControlView = defineComponent({
                 </Button>
                 <Button
                   onClick={() => {
-                    void Promise.all([store.refreshRuns(), store.refreshMissionQueue()]);
+                    archivedDrawerOpen.value = true;
+                    void loadArchivedRuns(true);
+                  }}
+                >
+                  <Archive size={14} style="margin-right:4px;vertical-align:-2px;" />{' '}
+                  {tx('已归档', 'Archived')}
+                  {archivedTotal.value > 0 ? ` (${archivedTotal.value})` : ''}
+                </Button>
+                <Button
+                  onClick={() => {
+                    void Promise.all([store.refreshRuns(), store.refreshMissionQueue(), refreshArchivedCount()]);
                   }}
                   title={tx('刷新看板', 'Refresh board')}
                 >
@@ -496,7 +653,7 @@ export const MissionControlView = defineComponent({
 
             {/* Live Engine Concurrency Slots */}
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:12px;color:#52525b;font-weight:500;">
+              <span style="font-size:12px;color:var(--text-secondary);font-weight:500;">
                 {tx('引擎并发槽位：', 'Engine Concurrency Slots:')}
               </span>
               {q.engineSlots.map((slot) => (
@@ -504,15 +661,15 @@ export const MissionControlView = defineComponent({
                   key={slot.engine}
                   class="tabular"
                   style={`font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid ${
-                    slot.active >= slot.maxConcurrency ? '#fcd34d' : '#e4e4e7'
-                  };background:${slot.active >= slot.maxConcurrency ? '#fffbeb' : '#f4f4f5'};color:#18181b;`}
+                    slot.active >= slot.maxConcurrency ? 'var(--warning-ring)' : 'var(--border-hairline)'
+                  };background:${slot.active >= slot.maxConcurrency ? 'var(--warning-soft)' : 'var(--bg-subtle)'};color:var(--text-primary);`}
                 >
                   {slot.displayName} <strong>{slot.active}/{slot.maxConcurrency}</strong>
                 </span>
               ))}
               <span
                 class="tabular"
-                style="font-size:12px;padding:3px 10px;border-radius:999px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;"
+                style="font-size:12px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb, var(--accent) 32%, transparent);"
               >
                 {tx('排队中', 'Queued')} <strong>{q.queuedCount}</strong> · {tx('执行中', 'Running')}{' '}
                 <strong>{q.runningCount}</strong>
@@ -520,7 +677,7 @@ export const MissionControlView = defineComponent({
               {q.lockedDirectories.length > 0 && (
                 <span
                   class="tabular"
-                  style="font-size:12px;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;"
+                  style="font-size:12px;padding:3px 10px;border-radius:999px;background:var(--warning-soft);color:var(--warning);border:1px solid var(--warning-ring);"
                 >
                   {tx('目录写锁', 'Write Locks')} <strong>{q.lockedDirectories.length}</strong>
                 </span>
@@ -532,72 +689,180 @@ export const MissionControlView = defineComponent({
           {/* 4-Column Kanban Board */}
           <div style="flex:1;overflow:auto;padding:16px 20px;display:grid;grid-template-columns:repeat(4, minmax(260px, 1fr));gap:14px;align-items:start;">
             {/* Col 1: Queued */}
-            <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
-                <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <Clock size={14} color="#b45309" /> {tx('排队中（Queued）', 'Queued')}
-                </span>
-                <span class="nav-badge tabular">{queuedRuns.value.length}</span>
-              </div>
-              {queuedRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
-                  {tx('暂无排队任务', 'No queued tasks')}
+            {(() => {
+              const paged = getPagedColumn(queuedRuns.value, 'queued');
+              return (
+                <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:var(--text-primary);">
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <Clock size={14} style="color:var(--warning);" /> {tx('排队中（Queued）', 'Queued')}
+                    </span>
+                    <span class="nav-badge tabular">{queuedRuns.value.length}</span>
+                  </div>
+                  {queuedRuns.value.length === 0 ? (
+                    <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px 8px;">
+                      {tx('暂无排队任务', 'No queued tasks')}
+                    </div>
+                  ) : (
+                    <>
+                      {paged.items.map(renderRunCard)}
+                      {queuedRuns.value.length > COLUMN_PAGE_SIZE && (
+                        <div style="display:flex;justify-content:center;padding-top:4px;">
+                          <Pagination
+                            simple
+                            size="small"
+                            current={paged.page}
+                            pageSize={COLUMN_PAGE_SIZE}
+                            total={queuedRuns.value.length}
+                            onChange={(p: number) => (colPage.value.queued = p)}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-              ) : (
-                queuedRuns.value.map(renderRunCard)
-              )}
-            </div>
+              );
+            })()}
 
             {/* Col 2: Running & Verifying */}
-            <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
-                <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <Sparkles size={14} color="#2563eb" /> {tx('执行与自检中', 'Running & Verifying')}
-                </span>
-                <span class="nav-badge tabular">{activeRuns.value.length}</span>
-              </div>
-              {activeRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
-                  {tx('暂无运行中任务', 'No active tasks')}
+            {(() => {
+              const paged = getPagedColumn(activeRuns.value, 'active');
+              return (
+                <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:var(--text-primary);">
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <Sparkles size={14} style="color:var(--accent);" /> {tx('执行与自检中', 'Running & Verifying')}
+                    </span>
+                    <span class="nav-badge tabular">{activeRuns.value.length}</span>
+                  </div>
+                  {activeRuns.value.length === 0 ? (
+                    <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px 8px;">
+                      {tx('暂无运行中任务', 'No active tasks')}
+                    </div>
+                  ) : (
+                    <>
+                      {paged.items.map(renderRunCard)}
+                      {activeRuns.value.length > COLUMN_PAGE_SIZE && (
+                        <div style="display:flex;justify-content:center;padding-top:4px;">
+                          <Pagination
+                            simple
+                            size="small"
+                            current={paged.page}
+                            pageSize={COLUMN_PAGE_SIZE}
+                            total={activeRuns.value.length}
+                            onChange={(p: number) => (colPage.value.active = p)}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-              ) : (
-                activeRuns.value.map(renderRunCard)
-              )}
-            </div>
+              );
+            })()}
 
             {/* Col 3: Ready for Review / Passed */}
-            <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
-                <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <CheckCircle2 size={14} color="#059669" /> {tx('待我验收 / 已通过', 'Review / Passed')}
-                </span>
-                <span class="nav-badge tabular">{readyForReviewRuns.value.length}</span>
-              </div>
-              {readyForReviewRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
-                  {tx('暂无已完成任务', 'No completed tasks')}
+            {(() => {
+              const paged = getPagedColumn(readyForReviewRuns.value, 'review');
+              return (
+                <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:600;font-size:13px;color:var(--text-primary);">
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <CheckCircle2 size={14} style="color:var(--success);" /> {tx('待我验收 / 已通过', 'Review / Passed')}
+                    </span>
+                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                      {archivablePassedCount.value > 0 && (
+                        <Popconfirm
+                          title={tx(
+                            `确定归档全部 ${archivablePassedCount.value} 条已通过任务？`,
+                            `Archive all ${archivablePassedCount.value} passed tasks?`,
+                          )}
+                          onConfirm={() => handleArchiveCompleted(['passed'])}
+                        >
+                          <Button size="small" type="text" style="font-size:11px;padding:0 6px;height:22px;">
+                            <Archive size={11} style="margin-right:3px;vertical-align:-1px;" />
+                            {tx('归档已通过', 'Archive Passed')}
+                          </Button>
+                        </Popconfirm>
+                      )}
+                      <span class="nav-badge tabular">{readyForReviewRuns.value.length}</span>
+                    </div>
+                  </div>
+                  {readyForReviewRuns.value.length === 0 ? (
+                    <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px 8px;">
+                      {tx('暂无已完成任务', 'No completed tasks')}
+                    </div>
+                  ) : (
+                    <>
+                      {paged.items.map(renderRunCard)}
+                      {readyForReviewRuns.value.length > COLUMN_PAGE_SIZE && (
+                        <div style="display:flex;justify-content:center;padding-top:4px;">
+                          <Pagination
+                            simple
+                            size="small"
+                            current={paged.page}
+                            pageSize={COLUMN_PAGE_SIZE}
+                            total={readyForReviewRuns.value.length}
+                            onChange={(p: number) => (colPage.value.review = p)}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-              ) : (
-                readyForReviewRuns.value.map(renderRunCard)
-              )}
-            </div>
+              );
+            })()}
 
             {/* Col 4: Blocked / Failed */}
-            <div style="background:#f4f4f5;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:13px;color:#27272a;">
-                <span style="display:inline-flex;align-items:center;gap:6px;">
-                  <XCircle size={14} color="#dc2626" /> {tx('卡住需介入', 'Blocked / Failed')}
-                </span>
-                <span class="nav-badge tabular">{blockedRuns.value.length}</span>
-              </div>
-              {blockedRuns.value.length === 0 ? (
-                <div style="font-size:12px;color:#a1a1aa;text-align:center;padding:24px 8px;">
-                  {tx('无异常卡住任务', 'No blocked tasks')}
+            {(() => {
+              const paged = getPagedColumn(blockedRuns.value, 'blocked');
+              return (
+                <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;min-height:360px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:600;font-size:13px;color:var(--text-primary);">
+                    <span style="display:inline-flex;align-items:center;gap:6px;">
+                      <XCircle size={14} style="color:var(--danger);" /> {tx('卡住需介入', 'Blocked / Failed')}
+                    </span>
+                    <div style="display:inline-flex;align-items:center;gap:6px;">
+                      {archivableBlockedCount.value > 0 && (
+                        <Popconfirm
+                          title={tx(
+                            `确定归档全部 ${archivableBlockedCount.value} 条失败/中止任务？`,
+                            `Archive all ${archivableBlockedCount.value} failed/aborted tasks?`,
+                          )}
+                          onConfirm={() => handleArchiveCompleted(['failed', 'degraded', 'aborted'])}
+                        >
+                          <Button size="small" type="text" style="font-size:11px;padding:0 6px;height:22px;">
+                            <Archive size={11} style="margin-right:3px;vertical-align:-1px;" />
+                            {tx('归档异常', 'Archive Failed')}
+                          </Button>
+                        </Popconfirm>
+                      )}
+                      <span class="nav-badge tabular">{blockedRuns.value.length}</span>
+                    </div>
+                  </div>
+                  {blockedRuns.value.length === 0 ? (
+                    <div style="font-size:12px;color:var(--text-muted);text-align:center;padding:24px 8px;">
+                      {tx('无异常卡住任务', 'No blocked tasks')}
+                    </div>
+                  ) : (
+                    <>
+                      {paged.items.map(renderRunCard)}
+                      {blockedRuns.value.length > COLUMN_PAGE_SIZE && (
+                        <div style="display:flex;justify-content:center;padding-top:4px;">
+                          <Pagination
+                            simple
+                            size="small"
+                            current={paged.page}
+                            pageSize={COLUMN_PAGE_SIZE}
+                            total={blockedRuns.value.length}
+                            onChange={(p: number) => (colPage.value.blocked = p)}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-              ) : (
-                blockedRuns.value.map(renderRunCard)
-              )}
-            </div>
+              );
+            })()}
           </div>
 
           {/* Dispatch / Batch Modal */}
@@ -653,7 +918,7 @@ export const MissionControlView = defineComponent({
                         key={d}
                         type="button"
                         onClick={() => (targetRepo.value = d)}
-                        style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid #e4e4e7;background:#f4f4f5;cursor:pointer;color:#3f3f46;"
+                        style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px solid var(--border-hairline);background:var(--bg-subtle);cursor:pointer;color:var(--text-secondary);"
                       >
                         {d.split(/[\\/]/).filter(Boolean).pop() || d}
                       </button>
@@ -740,8 +1005,8 @@ export const MissionControlView = defineComponent({
                 </>
               ) : (
                 <>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-                    <div style="font-size:12px;font-weight:600;color:#0f172a;">
+                  <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+                    <div style="font-size:12px;font-weight:600;color:var(--text-primary);">
                       {tx('方式 A：输入大目标，AI 自动拆解为多个独立子任务', 'Option A: Enter a high-level goal for AI decomposition')}
                     </div>
                     <div style="display:flex;gap:8px;">
@@ -762,7 +1027,7 @@ export const MissionControlView = defineComponent({
                         {decomposedDrafts.value.map((d, i) => (
                           <div
                             key={i}
-                            style="background:#fff;border:1px solid #e4e4e7;border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;"
+                            style="background:var(--bg-surface);border:1px solid var(--border-hairline);border-radius:6px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;"
                           >
                             <span>
                               <strong>{d.title}</strong>: {d.requirement}
@@ -799,7 +1064,7 @@ export const MissionControlView = defineComponent({
               )}
 
               {/* Verification Harness Settings */}
-              <div style="background:#f4f4f5;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+              <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <Switch
@@ -897,12 +1162,74 @@ export const MissionControlView = defineComponent({
           >
             {run && (
               <div style="display:flex;flex-direction:column;gap:14px;">
-                <div style="background:#f4f4f5;border-radius:8px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--border-hairline);">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    {run.status === 'queued' && (
+                      <>
+                        <Button size="small" onClick={(e: Event) => handlePrioritize(run.id, e)}>
+                          {tx('置顶优先', 'Prioritize')}
+                        </Button>
+                        <Button size="small" danger onClick={(e: Event) => handleCancelQueued(run.id, e)}>
+                          {tx('取消排队', 'Dequeue')}
+                        </Button>
+                      </>
+                    )}
+                    {(run.status === 'running' || run.status === 'verifying') && (
+                      <Button size="small" danger onClick={(e: Event) => handleAbortRun(run.id, e)}>
+                        {tx('中止运行', 'Abort')}
+                      </Button>
+                    )}
+                    {(run.status === 'waiting_approval' || run.status === 'waiting_input') && (
+                      <Button
+                        size="small"
+                        type="primary"
+                        onClick={() =>
+                          store.openWorkflowDetail(run.workflowId, run.pendingApprovalNodeId, {
+                            runId: run.id,
+                            mode: 'run',
+                          })
+                        }
+                      >
+                        {run.status === 'waiting_approval' ? tx('去把关', 'Review') : tx('去处理', 'Resolve')}
+                      </Button>
+                    )}
+                    {isTerminalStatus(run.status) && (
+                      <>
+                        <Button size="small" onClick={(e: Event) => handleRetryRun(run.id, e)}>
+                          <RotateCcw size={12} style="margin-right:4px;vertical-align:-2px;" />
+                          {run.status === 'passed' ? tx('再跑一次', 'Re-run') : tx('重试入队', 'Retry')}
+                        </Button>
+                        {run.archivedAt ? (
+                          <Button size="small" onClick={(e: Event) => handleArchiveRun(run.id, false, e)}>
+                            <ArchiveRestore size={12} style="margin-right:4px;vertical-align:-2px;" />
+                            {tx('恢复到看板', 'Restore')}
+                          </Button>
+                        ) : (
+                          <Button size="small" onClick={(e: Event) => handleArchiveRun(run.id, true, e)}>
+                            <Archive size={12} style="margin-right:4px;vertical-align:-2px;" />
+                            {tx('归档', 'Archive')}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={() =>
+                      store.openWorkflowDetail(run.workflowId, undefined, { runId: run.id, mode: 'run' })
+                    }
+                  >
+                    {tx('打开工作流详情 →', 'Open Workflow →')}
+                  </Button>
+                </div>
+
+                <div style="background:var(--bg-subtle);border:1px solid var(--border-hairline);border-radius:8px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:4px;">
                   <div>
                     <strong>{tx('状态：', 'Status: ')}</strong>
                     <Tag>{run.status}</Tag>
                     <Tag color={run.promptMode === 'structured' ? 'blue' : 'green'}>
-                      {run.promptMode === 'structured' ? 'Structured' : 'Native'}
+                      {run.promptMode === 'structured' ? tx('契约', 'Structured') : tx('原生', 'Native')}
                     </Tag>
                   </div>
                   <div>
@@ -918,7 +1245,7 @@ export const MissionControlView = defineComponent({
                 {Object.values(run.nodes || {}).map((node) => (
                   <div
                     key={node.nodeId}
-                    style="border:1px solid #e4e4e7;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;"
+                    style="border:1px solid var(--border-hairline);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;"
                   >
                     <div style="display:flex;align-items:center;justify-content:space-between;">
                       <strong style="font-size:13px;">
@@ -940,22 +1267,22 @@ export const MissionControlView = defineComponent({
                     </div>
 
                     {node.error && (
-                      <div style="font-size:12px;color:#b91c1c;background:#fef2f2;padding:6px 8px;border-radius:6px;">
+                      <div style="font-size:12px;color:var(--danger);background:var(--danger-soft);padding:6px 8px;border-radius:6px;">
                         {node.error}
                       </div>
                     )}
 
                     {node.verificationRounds && node.verificationRounds.length > 0 && (
                       <div style="display:flex;flex-direction:column;gap:6px;">
-                        <div style="font-size:12px;font-weight:600;color:#27272a;">
+                        <div style="font-size:12px;font-weight:600;color:var(--text-primary);">
                           {tx('确定性验收轨迹：', 'Verification Trajectory:')}
                         </div>
                         {node.verificationRounds.map((vr) => (
                           <div
                             key={vr.round}
                             style={`font-size:12px;padding:8px;border-radius:6px;border:1px solid ${
-                              vr.passed ? '#a7f3d0' : '#fecaca'
-                            };background:${vr.passed ? '#ecfdf5' : '#fef2f2'};`}
+                              vr.passed ? 'color-mix(in srgb, var(--success) 35%, transparent)' : 'color-mix(in srgb, var(--danger) 35%, transparent)'
+                            };background:${vr.passed ? 'var(--success-soft)' : 'var(--danger-soft)'};`}
                           >
                             <div style="font-weight:600;">
                               {tx(`第 ${vr.round} 轮：`, `Round ${vr.round}: `)}
@@ -965,7 +1292,7 @@ export const MissionControlView = defineComponent({
                               <div key={idx} style="margin-top:4px;font-family:monospace;font-size:11px;">
                                 $ {c.command} → exit={c.exitCode} ({c.durationMs}ms)
                                 {!c.passed && (c.stderrTail || c.stdoutTail) && (
-                                  <pre style="margin:4px 0 0;white-space:pre-wrap;max-height:140px;overflow:auto;background:rgba(0,0,0,0.05);padding:6px;border-radius:4px;">
+                                  <pre style="margin:4px 0 0;white-space:pre-wrap;max-height:140px;overflow:auto;background:var(--bg-subtle);padding:6px;border-radius:4px;">
                                     {c.stderrTail || c.stdoutTail}
                                   </pre>
                                 )}
@@ -977,7 +1304,7 @@ export const MissionControlView = defineComponent({
                     )}
 
                     {node.outputPreview && (
-                      <pre style="margin:0;font-size:12px;white-space:pre-wrap;background:#fafafa;border:1px solid #e4e4e7;padding:8px;border-radius:6px;max-height:240px;overflow:auto;">
+                      <pre style="margin:0;font-size:12px;white-space:pre-wrap;background:var(--bg-canvas);border:1px solid var(--border-hairline);padding:8px;border-radius:6px;max-height:240px;overflow:auto;">
                         {node.outputPreview}
                       </pre>
                     )}
@@ -985,6 +1312,113 @@ export const MissionControlView = defineComponent({
                 ))}
               </div>
             )}
+          </Drawer>
+
+          {/* Archived Runs Drawer with Server-side Pagination */}
+          <Drawer
+            open={archivedDrawerOpen.value}
+            onClose={() => (archivedDrawerOpen.value = false)}
+            title={tx(`已归档任务（${archivedTotal.value}）`, `Archived Tasks (${archivedTotal.value})`)}
+            width={680}
+          >
+            <div style="display:flex;flex-direction:column;gap:12px;height:100%;">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <Input
+                  value={archivedQuery.value}
+                  onUpdate:value={(v: string) => (archivedQuery.value = v)}
+                  onPressEnter={() => void loadArchivedRuns(true)}
+                  placeholder={tx('搜索任务名称、需求内容、目录或 ID...', 'Search title, requirement, repo, or ID...')}
+                  allowClear
+                  style="flex:1;min-width:200px;"
+                />
+                <Select
+                  value={archivedStatusFilter.value}
+                  onUpdate:value={(v: any) => {
+                    archivedStatusFilter.value = v;
+                    void loadArchivedRuns(true);
+                  }}
+                  style="width:130px;"
+                  options={[
+                    { label: tx('全部状态', 'All Statuses'), value: 'all' },
+                    { label: tx('已通过', 'Passed'), value: 'passed' },
+                    { label: tx('失败 / 中止', 'Failed / Aborted'), value: 'failed_or_aborted' },
+                  ]}
+                />
+                <Button onClick={() => void loadArchivedRuns(true)} loading={archivedLoading.value}>
+                  {tx('查询', 'Search')}
+                </Button>
+              </div>
+
+              <div style="flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;">
+                {archivedRuns.value.length === 0 ? (
+                  <div style="text-align:center;color:var(--text-muted);padding:40px 16px;font-size:13px;">
+                    {archivedLoading.value
+                      ? tx('加载中...', 'Loading...')
+                      : tx('暂无已归档任务', 'No archived tasks')}
+                  </div>
+                ) : (
+                  archivedRuns.value.map((ar) => (
+                    <div
+                      key={ar.id}
+                      style="border:1px solid var(--border-hairline);border-radius:10px;padding:12px;background:var(--bg-surface);display:flex;flex-direction:column;gap:6px;"
+                    >
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <span style="font-weight:600;font-size:13px;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          {ar.workflowName}
+                        </span>
+                        <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+                          <Tag color={ar.status === 'passed' ? 'green' : 'red'} style="margin:0;">
+                            {ar.status}
+                          </Tag>
+                          <span class="tabular" style="font-size:11px;color:var(--text-muted);">
+                            {ar.archivedAt ? ar.archivedAt.slice(0, 16).replace('T', ' ') : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div style="font-size:12px;color:var(--text-secondary);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+                        {ar.requirement}
+                      </div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
+                        <span style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          <FolderOpen size={11} style="margin-right:4px;vertical-align:-1px;" />
+                          {ar.targetRepo || tx('通用目录', 'General')}
+                        </span>
+                        <div style="display:flex;gap:6px;flex-shrink:0;">
+                          <Button size="small" onClick={() => (inspectingRunId.value = ar.id)}>
+                            {tx('详情', 'Inspect')}
+                          </Button>
+                          <Button size="small" onClick={(e: Event) => handleRetryRun(ar.id, e)}>
+                            <RotateCcw size={11} style="margin-right:3px;vertical-align:-1px;" />
+                            {tx('再跑', 'Re-run')}
+                          </Button>
+                          <Button size="small" onClick={(e: Event) => handleArchiveRun(ar.id, false, e)}>
+                            <ArchiveRestore size={11} style="margin-right:3px;vertical-align:-1px;" />
+                            {tx('恢复', 'Restore')}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style="display:flex;justify-content:flex-end;padding-top:8px;border-top:1px solid var(--border-hairline);">
+                <Pagination
+                  size="small"
+                  current={archivedPage.value}
+                  pageSize={archivedPageSize.value}
+                  total={archivedTotal.value}
+                  showSizeChanger
+                  pageSizeOptions={['10', '20', '50']}
+                  showTotal={(total: number) => tx(`共 ${total} 条`, `Total ${total}`)}
+                  onChange={(page: number, pageSize: number) => {
+                    archivedPage.value = page;
+                    archivedPageSize.value = pageSize;
+                    void loadArchivedRuns();
+                  }}
+                />
+              </div>
+            </div>
           </Drawer>
         </div>
       );

@@ -430,6 +430,14 @@ export interface WorkflowRunRecord {
   verification?: VerificationConfig;
   parentBatchId?: string;
   queueReason?: string;
+  archivedAt?: string;
+}
+
+export interface PagedRunsResult {
+  items: WorkflowRunRecord[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface EngineSlotStatus {

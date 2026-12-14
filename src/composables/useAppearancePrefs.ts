@@ -1,15 +1,16 @@
-import { reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 
 export type StylePresetId = 'minimal-light' | 'obsidian-dark' | 'warm-paper' | 'compact-studio';
 export type ThemeTone = 'light' | 'dark' | 'warm';
+export type ThemePreference = 'system' | ThemeTone;
 export type NavLayout = 'sidebar' | 'topbar';
 export type UiDensity = 'comfortable' | 'compact';
 export type RadiusStyle = 'sharp' | 'default' | 'soft';
 export type FontScale = 'compact' | 'default' | 'large';
 
 export interface AppearancePrefs {
-  presetId: StylePresetId | 'custom';
-  theme: ThemeTone;
+  presetId: StylePresetId | 'system' | 'custom';
+  theme: ThemePreference;
   navLayout: NavLayout;
   density: UiDensity;
   radiusStyle: RadiusStyle;
@@ -23,7 +24,7 @@ export interface StylePresetMeta {
   previewSurface: string;
   previewAccent: string;
   previewText: string;
-  prefs: Omit<AppearancePrefs, 'presetId'>;
+  prefs: Omit<AppearancePrefs, 'presetId' | 'theme'> & { theme: ThemeTone };
 }
 
 export const STYLE_PRESETS: StylePresetMeta[] = [
@@ -93,9 +94,21 @@ const STORAGE_KEY = 'agentloom.appearance.v2';
 const LEGACY_SIDEBAR_KEY = 'agentloom.sidebar.v1';
 
 const DEFAULT_PREFS: AppearancePrefs = {
-  presetId: 'minimal-light',
-  ...STYLE_PRESETS[0].prefs,
+  presetId: 'system',
+  theme: 'system',
+  navLayout: 'sidebar',
+  density: 'comfortable',
+  radiusStyle: 'default',
+  fontScale: 'default',
+  sidebarWidth: 212,
 };
+
+function detectSystemTheme(): 'light' | 'dark' {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'light';
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function clampSidebarWidth(val: unknown, fallback = DEFAULT_PREFS.sidebarWidth): number {
   return typeof val === 'number' && val >= 176 && val <= 296 ? Math.round(val) : fallback;
@@ -113,11 +126,15 @@ function loadStoredPrefs(): AppearancePrefs {
           parsed.presetId === 'obsidian-dark' ||
           parsed.presetId === 'warm-paper' ||
           parsed.presetId === 'compact-studio' ||
+          parsed.presetId === 'system' ||
           parsed.presetId === 'custom'
             ? parsed.presetId
             : DEFAULT_PREFS.presetId,
         theme:
-          parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'warm'
+          parsed.theme === 'system' ||
+          parsed.theme === 'light' ||
+          parsed.theme === 'dark' ||
+          parsed.theme === 'warm'
             ? parsed.theme
             : DEFAULT_PREFS.theme,
         navLayout:
@@ -155,6 +172,11 @@ function loadStoredPrefs(): AppearancePrefs {
 }
 
 const prefs = reactive<AppearancePrefs>(loadStoredPrefs());
+const systemTheme = ref<'light' | 'dark'>(detectSystemTheme());
+export const resolvedTheme = computed<ThemeTone>(() =>
+  prefs.theme === 'system' ? systemTheme.value : prefs.theme,
+);
+let mediaListenerBound = false;
 
 function persistPrefs(): void {
   if (typeof window === 'undefined') return;
@@ -169,7 +191,7 @@ export function applyAppearancePrefs(): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.style.setProperty('--wh-side-w', `${prefs.sidebarWidth}px`);
-  root.dataset.theme = prefs.theme;
+  root.dataset.theme = resolvedTheme.value;
   root.dataset.density = prefs.density;
   root.dataset.radius = prefs.radiusStyle;
   root.dataset.fontScale = prefs.fontScale;
@@ -194,7 +216,13 @@ export function updateAppearancePrefs(patch: Partial<AppearancePrefs>): void {
         p.prefs.radiusStyle === prefs.radiusStyle &&
         p.prefs.fontScale === prefs.fontScale,
     );
-    prefs.presetId = matched ? matched.id : 'custom';
+    const isSystemDefault =
+      prefs.theme === DEFAULT_PREFS.theme &&
+      prefs.navLayout === DEFAULT_PREFS.navLayout &&
+      prefs.density === DEFAULT_PREFS.density &&
+      prefs.radiusStyle === DEFAULT_PREFS.radiusStyle &&
+      prefs.fontScale === DEFAULT_PREFS.fontScale;
+    prefs.presetId = matched ? matched.id : isSystemDefault ? 'system' : 'custom';
   }
   applyAppearancePrefs();
   persistPrefs();
@@ -218,16 +246,29 @@ export function cycleStylePreset(): StylePresetMeta {
 }
 
 export function resetAppearancePrefs(): void {
-  applyStylePreset('minimal-light');
+  Object.assign(prefs, { ...DEFAULT_PREFS });
+  applyAppearancePrefs();
+  persistPrefs();
 }
 
 export function initAppearancePrefs(): void {
+  systemTheme.value = detectSystemTheme();
   applyAppearancePrefs();
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !mediaListenerBound) {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => {
+      systemTheme.value = event.matches ? 'dark' : 'light';
+      applyAppearancePrefs();
+    };
+    mediaQuery.addEventListener?.('change', onChange);
+    mediaListenerBound = true;
+  }
 }
 
 export function useAppearancePrefs() {
   return {
     prefs,
+    resolvedTheme,
     presets: STYLE_PRESETS,
     updateAppearancePrefs,
     applyStylePreset,

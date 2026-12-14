@@ -786,7 +786,7 @@ export const ArtifactReviewPanel = defineComponent({
 
               {/* Fan-in Join Config when >= 2 incoming sequence edges */}
               {incomingSequenceCount.value >= 2 && (
-                <div class="module-inherit-banner" style="background:#eff6ff;border-color:#bfdbfe;">
+                <div class="module-inherit-banner" style="background:var(--accent-soft);border-color:color-mix(in srgb, var(--accent) 30%, transparent);">
                   <label class="check-row">
                     <input
                       type="checkbox"

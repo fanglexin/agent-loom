@@ -91,11 +91,24 @@ export interface IGuildRepository {
           q?: string;
           status?: string;
           includeDryRun?: boolean;
+          archived?: 'exclude' | 'only' | 'all';
           limit?: number;
+          offset?: number;
         },
   ): WorkflowRunRecord[];
+  listRunsPaged(filter?: {
+    workflowId?: string;
+    q?: string;
+    status?: string;
+    includeDryRun?: boolean;
+    archived?: 'exclude' | 'only' | 'all';
+    limit?: number;
+    offset?: number;
+  }): { items: WorkflowRunRecord[]; total: number; limit: number; offset: number };
   getRun(runId: string): WorkflowRunRecord | undefined;
   saveRun(run: WorkflowRunRecord): WorkflowRunRecord;
+  setRunArchived(runId: string, archived: boolean): WorkflowRunRecord | undefined;
+  archiveRunsByStatus(statuses: WorkflowRunRecord['status'][]): number;
   listNodeExecutionHistory(filter: {
     workflowId: string;
     nodeId?: string;

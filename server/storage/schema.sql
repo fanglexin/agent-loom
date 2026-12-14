@@ -124,7 +124,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
   prompt_mode TEXT,
   verification_json TEXT,
   parent_batch_id TEXT,
-  queue_reason TEXT
+  queue_reason TEXT,
+  archived_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_started

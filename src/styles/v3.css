@@ -2662,7 +2662,7 @@
 .md-prose pre {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: #f4f4f5;
+  background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   overflow-x: auto;
   font-family: var(--font-mono);

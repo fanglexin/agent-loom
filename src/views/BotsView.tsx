@@ -497,7 +497,7 @@ export const BotsView = defineComponent({
                       </div>
                     }
                   >
-                    <div style="font-size: 12px; color: #52525b; display: flex; flex-direction: column; gap: 6px;">
+                    <div style="font-size: 12px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px;">
                       <div>
                         {ch.platform === 'wecom' ? 'Bot ID' : ch.platform === 'weixin' ? 'iLink Bot ID' : 'App ID'}:{' '}
                         <code>{ch.appId}</code>
@@ -542,7 +542,7 @@ export const BotsView = defineComponent({
                         })()}
                       </div>
                       {ch.lastError && <Alert type="error" showIcon message={ch.lastError} style="margin-top: 4px;" />}
-                      <div style="display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid #f4f4f5;">
+                      <div style="display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-hairline);">
                         <Space>
                           {ch.status === 'connected' ? (
                             <Button
@@ -622,7 +622,7 @@ export const BotsView = defineComponent({
                       </div>
                     }
                   >
-                    <div style="font-size: 12px; color: #52525b; display: flex; flex-direction: column; gap: 6px;">
+                    <div style="font-size: 12px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px;">
                       <div style="display: flex; align-items: center; gap: 6px;">
                         <span>{room.chatType === 'p2p' ? '当前粘性角色' : '默认角色'}:</span>
                         <Select
@@ -728,7 +728,7 @@ export const BotsView = defineComponent({
                       </Space>
                       <span style="color: #a1a1aa;">{new Date(m.createdAt).toLocaleString()}</span>
                     </div>
-                    <div style="font-size: 13px; white-space: pre-wrap; color: #27272a;">{m.content}</div>
+                    <div style="font-size: 13px; white-space: pre-wrap; color: var(--text-primary);">{m.content}</div>
                   </Card>
                   );
                 })}
@@ -842,7 +842,7 @@ export const BotsView = defineComponent({
             </div>
 
             {formPlatform.value === 'weixin' && !editingChannelId.value ? (
-              <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; border: 1px dashed #d4d4d8; border-radius: 8px;">
+              <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--border-strong); border-radius: 8px;">
                 {wxQrDataUrl.value ? (
                   <img src={wxQrDataUrl.value} alt="微信登录二维码" style="width: 196px; height: 196px; border-radius: 6px;" />
                 ) : null}

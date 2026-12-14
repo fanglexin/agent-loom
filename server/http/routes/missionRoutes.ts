@@ -81,6 +81,73 @@ export function registerMissionRoutes(router: HttpRouter, ctx: AppContext): void
     json(200, { ok: true, id: params.id });
   });
 
+  router.get('/api/missions/runs', ({ url, json }) => {
+    const limitParam = Number(url.searchParams.get('limit') || 20);
+    const limit = Number.isFinite(limitParam) ? Math.max(1, Math.min(200, limitParam)) : 20;
+    const offsetParam = Number(url.searchParams.get('offset') || 0);
+    const offset = Number.isFinite(offsetParam) ? Math.max(0, offsetParam) : 0;
+    const workflowId = url.searchParams.get('workflowId') || undefined;
+    const q = url.searchParams.get('q') || undefined;
+    const status = url.searchParams.get('status') || undefined;
+    const archivedParam = url.searchParams.get('archived');
+    const archived =
+      archivedParam === 'only' || archivedParam === 'all' || archivedParam === 'exclude'
+        ? archivedParam
+        : 'exclude';
+    const includeDryRunParam = url.searchParams.get('includeDryRun');
+    const includeDryRun =
+      includeDryRunParam === null
+        ? true
+        : includeDryRunParam !== '0' && includeDryRunParam !== 'false';
+    json(200, ctx.repo.listRunsPaged({ workflowId, q, status, includeDryRun, archived, limit, offset }));
+  });
+
+  router.post('/api/runs/:id/archive', async ({ params, readJson, json }) => {
+    const body = (await readJson().catch(() => ({}))) as Record<string, unknown>;
+    const archived = body.archived !== false;
+    const existing = ctx.repo.getRun(params.id);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `运行记录 ${params.id} 不存在`, 404);
+    }
+    if (archived && ['queued', 'running', 'verifying', 'waiting_approval', 'waiting_input'].includes(existing.status)) {
+      throw new AppError('CONFLICT', `当前状态（${existing.status}）的任务尚未结束，无法归档`, 409);
+    }
+    const updated = ctx.repo.setRunArchived(params.id, archived);
+    json(200, updated);
+  });
+
+  router.post('/api/missions/archive-completed', async ({ readJson, json }) => {
+    const body = (await readJson().catch(() => ({}))) as Record<string, unknown>;
+    const allowed = new Set(['passed', 'failed', 'degraded', 'aborted']);
+    const rawStatuses = Array.isArray(body.statuses) ? body.statuses.map(String) : ['passed'];
+    const statuses = rawStatuses.filter((s) => allowed.has(s)) as Array<'passed' | 'failed' | 'degraded' | 'aborted'>;
+    if (statuses.length === 0) {
+      throw new AppError('VALIDATION_ERROR', '没有有效的可归档状态', 400);
+    }
+    const archivedCount = ctx.repo.archiveRunsByStatus(statuses);
+    json(200, { ok: true, archivedCount });
+  });
+
+  router.post('/api/runs/:id/retry', ({ params, json }) => {
+    const existing = ctx.repo.getRun(params.id);
+    if (!existing) {
+      throw new AppError('NOT_FOUND', `运行记录 ${params.id} 不存在`, 404);
+    }
+    if (['queued', 'running', 'verifying', 'waiting_approval', 'waiting_input'].includes(existing.status)) {
+      throw new AppError('CONFLICT', `当前状态（${existing.status}）的任务仍在活跃中，无法重复入队`, 409);
+    }
+    const newRun = ctx.taskQueue.enqueue({
+      workflowId: existing.workflowId,
+      requirement: existing.requirement,
+      targetRepo: existing.targetRepo,
+      executionMode: existing.executionMode,
+      promptMode: existing.promptMode,
+      verification: existing.verification,
+      priority: existing.priority,
+    });
+    json(202, newRun);
+  });
+
   // Per-project verification harness profile
   router.get('/api/projects/verification-profile', ({ url, json }) => {
     const projectRepo = url.searchParams.get('projectRepo') || '';

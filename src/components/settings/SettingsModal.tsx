@@ -8,7 +8,7 @@ import {
   type NavLayout,
   type RadiusStyle,
   type StylePresetId,
-  type ThemeTone,
+  type ThemePreference,
   type UiDensity,
 } from '../../composables/useAppearancePrefs';
 import { useGuildStore } from '../../composables/useGuildStore';
@@ -204,9 +204,10 @@ export const SettingsModal = defineComponent({
                     class="select"
                     value={prefs.theme}
                     onChange={(e) =>
-                      updateAppearancePrefs({ theme: (e.target as HTMLSelectElement).value as ThemeTone })
+                      updateAppearancePrefs({ theme: (e.target as HTMLSelectElement).value as ThemePreference })
                     }
                   >
+                    <option value="system">{t('settings.theme.system')}</option>
                     <option value="light">{t('settings.theme.light')}</option>
                     <option value="dark">{t('settings.theme.dark')}</option>
                     <option value="warm">{t('settings.theme.warm')}</option>
@@ -462,7 +463,7 @@ export const SettingsModal = defineComponent({
               onClick={() => {
                 resetAppearancePrefs();
                 store.showToast(
-                  t('settings.styleSwitchedToast', { name: t('settings.preset.minimal-light.name') }),
+                  t('settings.styleSwitchedToast', { name: t('settings.theme.system') }),
                   2200,
                   true,
                 );
@@ -474,7 +475,9 @@ export const SettingsModal = defineComponent({
             <span style="font-size: 11.5px; color: var(--text-muted);">
               {prefs.presetId === 'custom'
                 ? t('settings.preset.customBadge')
-                : t(`settings.preset.${prefs.presetId}.name`)}
+                : prefs.presetId === 'system'
+                  ? t('settings.theme.system')
+                  : t(`settings.preset.${prefs.presetId}.name`)}
             </span>
           </div>
         </div>
