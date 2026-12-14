@@ -18,7 +18,7 @@
 
 ## AgentLoom 适合你吗？
 
-在多个 AI CLI 和聊天窗口之间来回切换，常常意味着手工搬运上下文、专家分工不清、产出未经把关就直接流转，以及每周重复纠正同样的错误。AgentLoom把这些收进一套本地优先的多智能体工作台：
+在多个 AI CLI 和聊天窗口之间来回切换，常常意味着手工搬运上下文、专家分工不清、产出未经把关就直接流转，以及每周重复纠正同样的错误。AgentLoom 把这些收进一套本地优先的多智能体工作台：
 
 - **统一接入本机 CLI、本地模型与 API Key**：自动发现本机已安装的编程 Agent（Claude Code、Codex、Gemini CLI、Antigravity、Pi、OpenCode、Aider……）、本地推理服务（Ollama、LM Studio、vLLM）与云端 API，任意引擎都可挂载给任意专家角色。
 - **在可视化画布上编排多专家流程**：用 DAG 画布串联专家依赖、关键审校把关点、结构化缺资表单（`<resource_request>`）以及带熔断保护的互审打回返工线（`<peer_reject>`）。
@@ -29,7 +29,9 @@
 
 支持以 **Web 工作台**（`http://127.0.0.1:4310`）或 **Tauri 2 原生桌面应用** 运行于 Windows、macOS 和 Linux。
 
-![AgentLoom 任务流编辑页面，支持多专家节点编排、连接配置与起点任务下发](docs/images/workflow-studio.png)
+<p align="center">
+  <img src="docs/images/workflow-studio.png" alt="AgentLoom 任务流程运行工作台，支持运行记录查看、多专家 DAG 协同编排与新需求发起" width="100%">
+</p>
 
 ## 快速开始
 

@@ -29,7 +29,9 @@ It's for you if you coordinate multiple AI roles or coding agents on real reposi
 
 Runs locally as a **Web Studio** (`http://127.0.0.1:4310`) or a **Tauri 2 Desktop App** on Windows, macOS, and Linux.
 
-![AgentLoom Workflow Studio editor showing node orchestration, connection toggles, and task launch configuration](docs/images/workflow-studio.png)
+<p align="center">
+  <img src="docs/images/workflow-studio.png" alt="AgentLoom Workflow Studio run workspace showing run history, multi-expert DAG orchestration, and requirement launch panel" width="100%">
+</p>
 
 ## Quick start
 
