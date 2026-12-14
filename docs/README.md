@@ -23,15 +23,6 @@
 | [roadmap-rust-desktop.md](./roadmap-rust-desktop.md) | Rust (Tauri 2) 桌面套壳演进规划（原生目录选择、托盘常驻定时任务、系统通知与零重写渐进方案） | 桌面端演进 |
 | [rfc-scoped-hybrid-storage.md](./rfc-scoped-hybrid-storage.md) | 未来演进 RFC：全局 / 项目 / 个人多作用域混合存储方案 | 架构演进规划 |
 
-### 历史归档与参考（`archive/`）
-
-| 文档 | 核心内容 | 说明 |
-| --- | --- | --- |
-| [archive/v3.1-technical-design.md](./archive/v3.1-technical-design.md) | v3.1 综合产品与技术蓝图（设计决策与状态机参考） | 历史架构追溯 |
-| [archive/upgrade-plan-v3.md](./archive/upgrade-plan-v3.md) | v3 架构升级基础蓝图 | 历史决策追溯 |
-| [archive/robot-module-proposal.md](./archive/robot-module-proposal.md) | 机器人网关模块早期设计提案 | 已被飞书/微信设计文档替代 |
-| [archive/reference-evolve-workflow-analysis.md](./archive/reference-evolve-workflow-analysis.md) | 参考工作流与自主进化机制调研分析 | 早期调研参考 |
-
 ## 核心设计铁律
 
 1. **引擎与角色彻底解耦**：本地设备引擎（AGY / Codex / OCR / Deterministic）独立维护永不删除；**新建角色时不选引擎**，建完进入「待面试」后再绑定引擎并面试上岗。
